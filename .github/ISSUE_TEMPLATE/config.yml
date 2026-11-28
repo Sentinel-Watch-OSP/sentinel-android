@@ -3,7 +3,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security problem privately
-    url: https://github.com/ORG/sentinel-android/security/advisories/new
+    url: https://github.com/Sentinel-Watch-OSP/sentinel-android/security/advisories/new
     about: Anything that could leak what you watch, show a wrong address or bypass the PIN. Please do not open a public issue.
   - name: Sentinel website and documentation
     url: https://sentinel.watch

@@ -1,8 +1,9 @@
 package com.samourai.sentinel.util
 
-import android.os.Build
 import com.google.gson.reflect.TypeToken
 import com.samourai.sentinel.BuildConfig
+import com.samourai.sentinel.core.DerivedNetwork
+import com.samourai.sentinel.core.NetworkClassifier
 import com.samourai.sentinel.core.SentinelState
 import com.samourai.sentinel.data.AddressTypes
 import com.samourai.sentinel.data.PubKeyCollection
@@ -14,8 +15,7 @@ import com.samourai.sentinel.helpers.fromJSON
 import com.samourai.sentinel.helpers.toJSON
 import com.samourai.sentinel.ui.dojo.DojoUtility
 import com.samourai.sentinel.ui.utils.PrefsUtil
-import com.samourai.wallet.crypto.AESUtil
-import com.samourai.wallet.util.CharSequenceX
+import com.samourai.wallet.crypto.BackupCodec
 import com.samourai.wallet.util.XPUB
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +30,9 @@ import org.koin.java.KoinJavaComponent.inject
  *
  */
 
+class CollectionsNotLoadedException :
+    IllegalStateException("Collections have not been loaded in this process")
+
 class ExportImportUtil {
 
     private val txDao: TxDao by inject(TxDao::class.java);
@@ -41,69 +44,20 @@ class ExportImportUtil {
 
 
     fun makePayload(): JSONObject {
+        // #289: a process restored straight into Settings has never
+        // called CollectionRepository.read(). The snapshot is empty
+        // and the export used to report success anyway.
+        if (!collectionRepository.isPayloadLoaded()) {
+            throw CollectionsNotLoadedException()
+        }
         return JSONObject().apply {
-            put("collections", JSONArray(collectionRepository.pubKeyCollections.toJSON()))
+            put("collections", JSONArray(collectionRepository.collectionsSnapshot().toJSON()))
+            // export() leaves out unlock material and session tokens.
+            // Dojo pairing stays so a restore can reconnect.
             put("prefs", prefsUtil.export())
             if (dojoUtility.isDojoEnabled() && dojoUtility.exportDojoPayload() != null) {
                 put("dojo", JSONObject(dojoUtility.exportDojoPayload()!!))
             }
-        }
-    }
-
-    fun makeSupportBackup(): JSONObject {
-        val payload = makePayload()
-        val pubkeyInfoArray = payload.getJSONArray("collections")
-
-        for (i in 0 until pubkeyInfoArray.length()) {
-            (pubkeyInfoArray[i] as JSONObject).remove("lastRefreshed")
-        }
-
-        for (i in 0 until payload.getJSONArray("collections").length()) {
-            for (o in 0 until  (payload.getJSONArray("collections")[i]as JSONObject).getJSONArray("pubs").length()) {
-                ((payload.getJSONArray("collections")[i]as JSONObject).getJSONArray("pubs")[o] as JSONObject)
-                    .put("path", getPath((payload.getJSONArray("collections")[i]as JSONObject).getJSONArray("pubs")[o] as JSONObject))
-            }
-        }
-
-        val meta = JSONObject()
-        meta.put(
-            "version_name",
-            BuildConfig.VERSION_NAME
-        )
-        meta.put(
-            "android_release",
-            if (Build.VERSION.RELEASE == null) "" else Build.VERSION.RELEASE
-        )
-        meta.put("device_manufacturer", if (Build.MANUFACTURER == null) "" else Build.MANUFACTURER)
-        meta.put("device_model", if (Build.MODEL == null) "" else Build.MODEL)
-        meta.put("device_product", if (Build.PRODUCT == null) "" else Build.PRODUCT)
-
-        payload.put("meta", meta)
-
-        (payload.get("prefs") as JSONObject).remove("blockHeight")
-        (payload.get("prefs") as JSONObject).remove("pinHash")
-        (payload.get("prefs") as JSONObject).remove("apiEndPointTor")
-        (payload.get("prefs") as JSONObject).remove("apiEndPoint")
-        (payload.get("prefs") as JSONObject).remove("authorization")
-
-        return payload
-    }
-
-    private fun getPath(pubkey: JSONObject): String {
-        val HARDENED = 2147483648
-        var path = "m\\"
-        if (pubkey.getString("type").equals(AddressTypes.ADDRESS.toString()))
-            return ""
-        return try {
-            val xpub = XPUB(pubkey.getString("pubKey"))
-            xpub.decode()
-
-            path += getPurpose(pubkey).toString() + "'\\" // add purpose
-            path += if (SentinelState.getNetworkParam() == NetworkParameters.testNet3()) "1'\\" else "0'\\" //add coin type
-            path += (xpub.child + HARDENED).toString() + "'" // add account
-            path
-        } catch (_: Exception) {
-            ""
         }
     }
 
@@ -122,332 +76,131 @@ class ExportImportUtil {
         }
     }
 
-    fun addVersionInfo(content: String): JSONObject {
-        val payload = JSONObject()
-        payload.put("version", BuildConfig.VERSION_CODE)
-        payload.put("time", System.currentTimeMillis())
-        payload.put("payload", content)
-        return payload
+    fun encryptBackup(payload: String, password: String): String {
+        // #404 (decision 6): the envelope's optional network declaration
+        // is the keychain's aggregate verdict - the same #42 rule the
+        // live derivation uses: a unanimous xpub family declares, mixed
+        // or empty abstains and nothing is written (BackupCodec guards
+        // the write site again). Snapshot read on the calling context:
+        // the same collectionsSnapshot() IO read makePayload() performs.
+        val votes = collectionRepository.collectionsSnapshot()
+            .flatMap { it.pubs }
+            .map { NetworkClassifier.fromXpub(it.pubKey) }
+        val declaredNetwork = when (NetworkClassifier.aggregate(votes)) {
+            DerivedNetwork.MAINNET -> "mainnet"
+            DerivedNetwork.TESTNET -> "testnet"
+            else -> null
+        }
+        return BackupCodec.encrypt(
+            payload,
+            password,
+            BuildConfig.VERSION_CODE,
+            declaredNetwork = declaredNetwork
+        )
     }
 
-    fun decryptAndParseSamouraiPayload(backUp: String, password: String): PubKeyCollection? {
-        try {
-            val backUpJson = JSONObject(backUp)
-            val decrypted = AESUtil.decrypt(
-                backUpJson.getString("payload"),
-                CharSequenceX(password),
-                AESUtil.DefaultPBKDF2Iterations
-            )
-            val pubKeyCollection = PubKeyCollection(collectionLabel = "My Wallet", isImportFromWallet = true)
-            val json = JSONObject(decrypted)
-
-
-            if (json.has("watch-only")) {
-
-                val watchOnlyArray: JSONArray = json.getJSONArray("watch-only")
-
-                val fingerprint = watchOnlyArray[0].toString()
-                val deposit44 = watchOnlyArray[1].toString()
-                val deposit49 = watchOnlyArray[2].toString()
-                val deposit84 = watchOnlyArray[3].toString()
-                val premix = watchOnlyArray[4].toString()
-                val postmix = watchOnlyArray[5].toString()
-                val badbank = watchOnlyArray[6].toString()
-
-                if (FormatsUtil.isValidXpub(deposit84)) {
-                    val pubKeyModel = PubKeyModel(
-                        pubKey = deposit84,
-                        label = "Deposit BIP84",
-                        type = AddressTypes.BIP84,
-                        fingerPrint = fingerprint
-                    )
-                    pubKeyCollection.pubs.add(pubKeyModel)
-                }
-
-                if (FormatsUtil.isValidXpub(premix)) {
-                    val pubKeyModel = PubKeyModel(
-                        pubKey = premix,
-                        label = "Premix",
-                        type = AddressTypes.BIP84,
-                        fingerPrint = fingerprint
-                    )
-                    pubKeyCollection.pubs.add(pubKeyModel)
-                }
-
-                if (FormatsUtil.isValidXpub(postmix)) {
-                    val pubKeyModel = PubKeyModel(
-                        pubKey = postmix,
-                        label = "Postmix",
-                        type = AddressTypes.BIP84,
-                        fingerPrint = fingerprint
-                    )
-                    pubKeyCollection.pubs.add(pubKeyModel)
-                }
-
-                if (FormatsUtil.isValidXpub(badbank)) {
-                    val pubKeyModel = PubKeyModel(
-                        pubKey = badbank,
-                        label = "Bad Bank",
-                        type = AddressTypes.BIP84,
-                        fingerPrint = fingerprint
-                    )
-                    pubKeyCollection.pubs.add(pubKeyModel)
-                }
-
-                if (FormatsUtil.isValidXpub(deposit44)) {
-                    val pubKeyModel = PubKeyModel(
-                        pubKey = deposit44,
-                        label = "Deposit BIP44",
-                        type = AddressTypes.BIP44,
-                        fingerPrint = fingerprint
-                    )
-                    pubKeyCollection.pubs.add(pubKeyModel)
-                }
-
-                if (FormatsUtil.isValidXpub(deposit49)) {
-                    val pubKeyModel = PubKeyModel(
-                        pubKey = deposit49,
-                        label = "Deposit BIP49",
-                        type = AddressTypes.BIP49,
-                        fingerPrint = fingerprint
-                    )
-                    pubKeyCollection.pubs.add(pubKeyModel)
-                }
-                return pubKeyCollection
-            }
-
-            /*
-            if (json.has("wallet")) {
-                val wallet = json.getJSONObject("wallet")
-                val fingerprint = wallet.getString("fingerprint")
-                val accounts =
-                    if (wallet.has("accounts")) wallet.getJSONArray("accounts") else JSONArray()
-                val biP49Accounts =
-                    if (wallet.has("bip49_accounts")) wallet.getJSONArray("bip49_accounts") else JSONArray()
-                val bip84Accounts =
-                    if (wallet.has("bip84_accounts")) wallet.getJSONArray("bip84_accounts") else JSONArray()
-                val whirlpoolAccount =
-                    if (wallet.has("whirlpool_account")) wallet.getJSONArray("whirlpool_account") else JSONArray()
-
-                //Add default BIP44 xpub account
-                repeat(accounts.length()) {
-                    val jsonObject = accounts.getJSONObject(it)
-                    if (jsonObject.has("xpub")) {
-                        val xpub = jsonObject.getString("xpub")
-                        if (FormatsUtil.isValidXpub(xpub)) {
-                            val pubKeyModel = PubKeyModel(
-                                pubKey = xpub,
-                                label = "Deposit BIP44",
-                                AddressTypes.BIP44,
-                                change_index = if (jsonObject.has("changeIdx")) jsonObject.getInt("changeIdx") else 0,
-                                account_index = if (jsonObject.has("receiveIdx")) jsonObject.getInt(
-                                    "receiveIdx"
-                                ) else 0,
-                                fingerPrint = fingerprint
-                            )
-                            pubKeyCollection.pubs.add(pubKeyModel)
-                        }
-                    }
-                }
-
-                //Add BIP49 xpubs
-                repeat(biP49Accounts.length()) {
-                    val jsonObject = biP49Accounts.getJSONObject(it)
-                    if (jsonObject.has("ypub")) {
-                        val xpub = jsonObject.getString("ypub")
-                        if (FormatsUtil.isValidXpub(xpub)) {
-                            val pubKeyModel = PubKeyModel(
-                                pubKey = xpub,
-                                label = "Deposit BIP49",
-                                AddressTypes.BIP49,
-                                change_index = if (jsonObject.has("changeIdx")) jsonObject.getInt("changeIdx") else 0,
-                                account_index = if (jsonObject.has("receiveIdx")) jsonObject.getInt(
-                                    "receiveIdx"
-                                ) else 0,
-                                fingerPrint = fingerprint
-                            )
-                            pubKeyCollection.pubs.add(pubKeyModel)
-                        }
-                    }
-                }
-
-                //Add BIP84 xpub
-                repeat(bip84Accounts.length()) {
-                    val jsonObject = bip84Accounts.getJSONObject(it)
-                    if (jsonObject.has("zpub")) {
-                        val xpub = jsonObject.getString("zpub")
-                        if (FormatsUtil.isValidXpub(xpub)) {
-                            val label = "Deposit BIP84"
-                            val pubKeyModel = PubKeyModel(
-                                pubKey = xpub,
-                                label = label,
-                                AddressTypes.BIP84,
-                                change_index = if (jsonObject.has("changeIdx")) jsonObject.getInt("changeIdx") else 0,
-                                account_index = if (jsonObject.has("receiveIdx")) jsonObject.getInt(
-                                    "receiveIdx"
-                                ) else 0,
-                                fingerPrint = fingerprint
-                            )
-                            pubKeyCollection.pubs.add(pubKeyModel)
-                        }
-                    }
-                }
-
-                //Add Whirlpool accounts
-                repeat(whirlpoolAccount.length()) {
-                    val jsonObject = whirlpoolAccount.getJSONObject(it)
-                    if (jsonObject.has("zpub")) {
-                        val xpub = jsonObject.getString("zpub")
-                        var label = "Whirlpool $it"
-                        when (it) {
-                            0 -> {
-                                label = "Premix"
-                            }
-
-                            1 -> {
-                                label = "Postmix"
-                            }
-
-                            2 -> {
-                                label = "Bad Bank"
-                            }
-                        }
-                        if (FormatsUtil.isValidXpub(xpub)) {
-                            val pubKeyModel = PubKeyModel(
-                                pubKey = xpub,
-                                label = label,
-                                AddressTypes.BIP84,
-                                change_index = if (jsonObject.has("changeIdx")) jsonObject.getInt("changeIdx") else 0,
-                                account_index = if (jsonObject.has("receiveIdx")) jsonObject.getInt(
-                                    "receiveIdx"
-                                ) else 0,
-                                fingerPrint = fingerprint
-                            )
-                            pubKeyCollection.pubs.add(pubKeyModel)
-                        }
-                    }
-                }
-                return pubKeyCollection
-            } else {
-                throw Exception("Invalid payload")
-            }
-             */
-        } catch (_: Exception) {
-            return null
-        }
-        return null
+    /**
+     * #399: decrypt and read a pairing payload. Decrypt failure, a
+     * plaintext that is not JSON, an unrecognised shape, the legacy
+     * wallet export, a newer Ashigaru version, and a watch-only array
+     * with nothing importable are different results. The legacy
+     * `wallet` parser stays retired.
+     */
+    internal fun decryptAndParseSamouraiPayload(backUp: String, password: String): PairingImportOutcome {
+        return readSamouraiPairingPayload(backUp, password)
     }
 
     fun decryptSentinel(backUp: String, password: String): Triple<ArrayList<PubKeyCollection>?, JSONObject, JSONObject?> {
-        val json = JSONObject(backUp)
-        if (json.has("payload") && json.has("version")) {
-            val payloadVersion = json.getInt("version");
-            var decrypted = ""
-            decrypted = if(payloadVersion == 1){
-                AESUtil.decrypt(json.getString("payload"), CharSequenceX(password), AESUtil.DefaultPBKDF2Iterations)
-            }else{
-                AESUtil.decryptSHA256(json.getString("payload"), CharSequenceX(password), AESUtil.DefaultPBKDF2HMACSHA256Iterations)
-            }
-            val payloadJSON = JSONObject(decrypted)
-            val collectionArrayType = object : TypeToken<ArrayList<PubKeyCollection?>?>() {}.type
-            val collections = fromJSON<ArrayList<PubKeyCollection>>(payloadJSON.getJSONArray("collections").toString(), collectionArrayType)
-            val prefs = payloadJSON.getJSONObject("prefs")
-            var dojo: JSONObject? = null
-            if (payloadJSON.has("dojo")) {
-                dojo = payloadJSON.getJSONObject("dojo")
-            }
-            return Triple(collections, prefs, dojo)
-        } else {
-            throw  Exception("Invalid payload")
+        val decrypted = BackupCodec.decryptEnvelope(backUp, password)
+        val payloadJSON = JSONObject(decrypted)
+        val collectionArrayType = object : TypeToken<ArrayList<PubKeyCollection?>?>() {}.type
+        val collections = fromJSON<ArrayList<PubKeyCollection>>(payloadJSON.getJSONArray("collections").toString(), collectionArrayType)
+        val prefs = payloadJSON.getJSONObject("prefs")
+        var dojo: JSONObject? = null
+        if (payloadJSON.has("dojo")) {
+            dojo = payloadJSON.getJSONObject("dojo")
         }
+        return Triple(collections, prefs, dojo)
     }
 
 
     fun decryptSentinelLegacy(backUp: String, password: String): Pair<ArrayList<PubKeyModel>, JSONObject?> {
-        val jsonBackUp = JSONObject(backUp)
-        if (jsonBackUp.has("payload") && jsonBackUp.has("version")) {
-            val payloadVersion = jsonBackUp.getInt("version");
-            val publicKeys: ArrayList<PubKeyModel> = arrayListOf()
-            val decrypted: String = if(payloadVersion == 1){
-                AESUtil.decrypt(jsonBackUp.getString("payload"), CharSequenceX(password), AESUtil.DefaultPBKDF2Iterations)
-            }else{       
-                AESUtil.decryptSHA256(jsonBackUp.getString("payload"), CharSequenceX(password), AESUtil.DefaultPBKDF2Iterations)
-            }
-            val payloadJSON = JSONObject(decrypted)
+        // Shared with decryptSentinel so a legacy v2 envelope uses the
+        // same PBKDF2-HMAC-SHA256 count as export (#278).
+        val decrypted = BackupCodec.decryptEnvelope(backUp, password)
+        val payloadJSON = JSONObject(decrypted)
+        val publicKeys: ArrayList<PubKeyModel> = arrayListOf()
 
-            if (payloadJSON.has("xpubs")) {
-                val xpubs = payloadJSON.getJSONArray("xpubs")
-                repeat(xpubs.length()) {
-                    val xpubObject = xpubs.getJSONObject(it)
-                    xpubObject.keys().forEach { key ->
-                        val type = validate(key);
-                        if (type == AddressTypes.BIP44) {
-                            val pubKeyModel = PubKeyModel(
-                                pubKey = key,
-                                label = xpubObject.getString(key), type = AddressTypes.BIP44)
-                            publicKeys.add(pubKeyModel)
-                        }
+        if (payloadJSON.has("xpubs")) {
+            val xpubs = payloadJSON.getJSONArray("xpubs")
+            repeat(xpubs.length()) {
+                val xpubObject = xpubs.getJSONObject(it)
+                xpubObject.keys().forEach { key ->
+                    val type = validate(key);
+                    if (type == AddressTypes.BIP44) {
+                        val pubKeyModel = PubKeyModel(
+                            pubKey = key,
+                            label = xpubObject.getString(key), type = AddressTypes.BIP44)
+                        publicKeys.add(pubKeyModel)
                     }
                 }
             }
-
-            if (payloadJSON.has("bip49")) {
-                val xpubs = payloadJSON.getJSONArray("bip49")
-                repeat(xpubs.length()) {
-                    val xpubObject = xpubs.getJSONObject(it)
-                    xpubObject.keys().forEach { key ->
-                        val type = validate(key);
-                        if (type == AddressTypes.BIP49) {
-                            val pubKeyModel = PubKeyModel(
-                                pubKey = key,
-                                label = xpubObject.getString(key), type = AddressTypes.BIP49)
-                            publicKeys.add(pubKeyModel)
-                        }
-                    }
-                }
-            }
-
-            if (payloadJSON.has("bip84")) {
-                val xpubs = payloadJSON.getJSONArray("bip84")
-                repeat(xpubs.length()) {
-                    val xpubObject = xpubs.getJSONObject(it)
-                    xpubObject.keys().forEach { key ->
-                        val type = validate(key);
-                        if (type == AddressTypes.BIP84) {
-                            val pubKeyModel = PubKeyModel(
-                                pubKey = key,
-                                label = xpubObject.getString(key), type = AddressTypes.BIP84)
-                            publicKeys.add(pubKeyModel)
-                        }
-                    }
-                }
-            }
-
-            if (payloadJSON.has("legacy")) {
-                val xpubs = payloadJSON.getJSONArray("legacy")
-                repeat(xpubs.length()) {
-                    val xpubObject = xpubs.getJSONObject(it)
-                    xpubObject.keys().forEach { key ->
-                        val type = validate(key);
-                        if (type == AddressTypes.ADDRESS) {
-                            val pubKeyModel = PubKeyModel(
-                                pubKey = key,
-                                label = xpubObject.getString(key), type = AddressTypes.ADDRESS)
-                            publicKeys.add(pubKeyModel)
-                        }
-                    }
-                }
-            }
-            var dojo: JSONObject? = null
-            if (payloadJSON.has("dojo")) {
-                if (dojoUtil.validate(payloadJSON.getString("dojo"))) {
-                    dojo = payloadJSON.getJSONObject("dojo")
-                }
-            }
-            return Pair(publicKeys,dojo)
-        } else {
-            throw  Exception("Invalid payload")
         }
+
+        if (payloadJSON.has("bip49")) {
+            val xpubs = payloadJSON.getJSONArray("bip49")
+            repeat(xpubs.length()) {
+                val xpubObject = xpubs.getJSONObject(it)
+                xpubObject.keys().forEach { key ->
+                    val type = validate(key);
+                    if (type == AddressTypes.BIP49) {
+                        val pubKeyModel = PubKeyModel(
+                            pubKey = key,
+                            label = xpubObject.getString(key), type = AddressTypes.BIP49)
+                        publicKeys.add(pubKeyModel)
+                    }
+                }
+            }
+        }
+
+        if (payloadJSON.has("bip84")) {
+            val xpubs = payloadJSON.getJSONArray("bip84")
+            repeat(xpubs.length()) {
+                val xpubObject = xpubs.getJSONObject(it)
+                xpubObject.keys().forEach { key ->
+                    val type = validate(key);
+                    if (type == AddressTypes.BIP84) {
+                        val pubKeyModel = PubKeyModel(
+                            pubKey = key,
+                            label = xpubObject.getString(key), type = AddressTypes.BIP84)
+                        publicKeys.add(pubKeyModel)
+                    }
+                }
+            }
+        }
+
+        if (payloadJSON.has("legacy")) {
+            val xpubs = payloadJSON.getJSONArray("legacy")
+            repeat(xpubs.length()) {
+                val xpubObject = xpubs.getJSONObject(it)
+                xpubObject.keys().forEach { key ->
+                    val type = validate(key);
+                    if (type == AddressTypes.ADDRESS) {
+                        val pubKeyModel = PubKeyModel(
+                            pubKey = key,
+                            label = xpubObject.getString(key), type = AddressTypes.ADDRESS)
+                        publicKeys.add(pubKeyModel)
+                    }
+                }
+            }
+        }
+        var dojo: JSONObject? = null
+        if (payloadJSON.has("dojo")) {
+            if (dojoUtil.validate(payloadJSON.getString("dojo"))) {
+                dojo = payloadJSON.getJSONObject("dojo")
+            }
+        }
+        return Pair(publicKeys, dojo)
     }
 
 
@@ -457,10 +210,27 @@ class ExportImportUtil {
                 utxoDao.delete()
                 txDao.delete()
                 collectionRepository.reset()
+                pubKeyCollection.forEach { collectionRepository.addNew(it) }
+                // #48: addNew's sync() writes are fire-and-forget; without an
+                // awaited final write, a restart-triggered read() could observe
+                // a partial list. syncNow() drains the queued writes and lands
+                // the complete list before the import reports success.
+                collectionRepository.syncNow()
+            } else {
+                // addNew() always assigns a new id, so appending every
+                // collection listed each one a second time. Merge against
+                // the collections already on the device instead, as one
+                // write. This screen has no collection picker: an exact
+                // key set, or the only subset/superset pair under that
+                // label, merges on its own. A partial overlap is kept
+                // as its own collection rather than folded in.
+                val decisions = pubKeyCollection.indices.associateWith {
+                    CollectionImportDecision.KeepSeparate
+                }
+                collectionRepository.applyCollectionImport(pubKeyCollection, decisions)
             }
-            pubKeyCollection.forEach { collectionRepository.addNew(it) }
         } catch (ex: Exception) {
-            throw  CancellationException(ex.message)
+            throw ex
         }
     }
 
@@ -468,8 +238,10 @@ class ExportImportUtil {
         dojoUtility.setDojo(dojo.toString())
     }
 
-    fun importPrefs(it: JSONObject) {
+    /** True when the backup's custom explorer was rejected and the lookup is unbound. */
+    fun importPrefs(it: JSONObject): Boolean {
         prefsUtil.import(it)
+        return prefsUtil.importRejectedCustomExplorer
     }
 
 

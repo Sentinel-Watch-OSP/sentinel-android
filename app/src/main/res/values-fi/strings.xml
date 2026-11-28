@@ -102,7 +102,6 @@
     <string name="decryption_error">Virhe purettaessa lompakon varmuuskopion salausta. Yritä uudelleen.</string>
     <string name="restore_wallet_from_backup">Tuo lompakko varmuuskopiosta</string>
 
-    <string name="choose_email_client">Valitse sähköpostiohjelma:</string>
 
     <string name="bip32_account">BIP32-tili</string>
     <string name="bip44_account">BIP44/49-tili</string>
@@ -131,5 +130,7 @@
     <string name="select_bip49_xpub2">Bitcoin-lompakko käyttäen Segwit XPUB (BIP49)</string>
 
     <string name="track_new">Seuraa uutta...</string>
+
+    <string name="pin_pad_backspace">Askelpalautin</string>
 
 </resources>

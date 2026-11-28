@@ -9,13 +9,13 @@ body:
 
         - **Security problems do not belong here.** If the bug could leak what
           you watch, show a wrong receive address, or get around the PIN, use
-          [private vulnerability reporting](https://github.com/ORG/sentinel-android/security/advisories/new) instead.
+          [private vulnerability reporting](https://github.com/Sentinel-Watch-OSP/sentinel-android/security/advisories/new) instead.
         - **Never paste an XPUB, YPUB, ZPUB, address, Dojo pairing code or API
           key** into an issue, or a screenshot showing one. Issues are public
           and permanent. Blur or crop them out.
         - Sentinel is only published on GitHub. If you installed it from
           anywhere else, please reinstall from the
-          [releases page](https://github.com/ORG/sentinel-android/releases/latest) first.
+          [releases page](https://github.com/Sentinel-Watch-OSP/sentinel-android/releases/latest) first.
 
   - type: textarea
     id: what

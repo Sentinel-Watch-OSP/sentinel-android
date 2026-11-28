@@ -6,53 +6,245 @@ apply plugin: 'kotlin-android'
 apply plugin: 'com.google.devtools.ksp'
 apply plugin: 'kotlin-parcelize'
 
+// Tagged staging builds (see .github/workflows/build-staging-apk.yml).
+// CI passes -Psentinel.versionName=<tag without the leading v>, or the
+// same value in SENTINEL_VERSION_NAME. Local and branch builds keep the
+// checked-in name plus a short git revision (or "dev" when git is absent).
+//
+// versionCode for a tag is packed so each later tag installs as an update
+// and never drops below the staging versionCode already shipped (57):
+//   major * 10000000 + minor * 100000 + patch * 1000 + sequence
+// sequence is the fourth numeric group (N in v5.1.3-dojobay.N). Further
+// groups are ignored. sequence must be <= 999, or it collides with the
+// next patch. Examples:
+//   v5.1.3-dojobay.5 -> versionName 5.1.3-dojobay.5, versionCode 50103005
+//   v5.1.3-dojobay.6 -> versionName 5.1.3-dojobay.6, versionCode 50103006
+//   v6.0.0           -> versionName 6.0.0,           versionCode 60000000
+def stagingVersionFloor = 57
+def productionVersionCodeLocal = 55
+// #608: upstream V5.2.0 already ships versionCode 56. Any production build
+// without -Psentinel.versionName (or SENTINEL_VERSION_NAME) falls back to
+// productionVersionCodeLocal above, which installs as a DOWNGRADE from
+// V5.2.0 and is refused by Android. Fail that build instead; only a
+// tagged build may assemble the production flavor.
+def productionVersionCodeFloor = 56
+def stagingBaseVersionName = '5.1.3-dojobay.4'
+def productionBaseVersionName = '5.1.2'
+
+def sentinelShortRevision = {
+    try {
+        def out = new ByteArrayOutputStream()
+        def err = new ByteArrayOutputStream()
+        def result = exec {
+            commandLine 'git', 'rev-parse', '--short=7', 'HEAD'
+            standardOutput = out
+            errorOutput = err
+            ignoreExitValue = true
+        }
+        def sha = out.toString('UTF-8').trim()
+        if (result.exitValue == 0 && sha) {
+            return sha
+        }
+    } catch (Exception ignored) {
+    }
+    return 'dev'
+}
+
+def sentinelVersionCode = { String versionName, int floor ->
+    def matcher = (versionName =~ /(\d+)/)
+    def parts = []
+    while (matcher.find()) {
+        parts.add(matcher.group(1) as int)
+    }
+    int major = parts.size() > 0 ? parts[0] : 0
+    int minor = parts.size() > 1 ? parts[1] : 0
+    int patch = parts.size() > 2 ? parts[2] : 0
+    int sequence = parts.size() > 3 ? parts[3] : 0
+    if (major > 200 || minor > 99 || patch > 99 || sequence > 999) {
+        throw new GradleException(
+                "Version '${versionName}' does not fit versionCode " +
+                        "(major <= 200, minor <= 99, patch <= 99, sequence <= 999).")
+    }
+    int code = major * 10000000 + minor * 100000 + patch * 1000 + sequence
+    if (code < floor) {
+        throw new GradleException(
+                "versionCode ${code} for '${versionName}' is below the minimum ${floor}.")
+    }
+    return code
+}
+
+def taggedVersionRaw = findProperty('sentinel.versionName')
+if (taggedVersionRaw == null) {
+    taggedVersionRaw = providers.environmentVariable('SENTINEL_VERSION_NAME').orNull
+}
+def taggedVersionName = taggedVersionRaw?.toString()
+if (!taggedVersionName?.trim()) {
+    taggedVersionName = null
+}
+// Accept only the version formats the release process uses; anything else fails closed (#608).
+if (taggedVersionName != null &&
+        !(taggedVersionName ==~ /(0|[1-9]\d{0,2})\.(0|[1-9]\d?)\.(0|[1-9]\d?)(-dojobay\.[1-9]\d{0,2})?/)) {
+    throw new GradleException(
+            "sentinel.versionName '${taggedVersionName}' must be MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-dojobay.N (digits only). See #608.")
+}
+
+def revisionSuffix = sentinelShortRevision()
+def stagingVersionName
+def stagingVersionCode
+def resolvedProductionVersionName
+def resolvedProductionVersionCode
+if (taggedVersionName != null) {
+    stagingVersionName = taggedVersionName
+    stagingVersionCode = sentinelVersionCode(taggedVersionName, stagingVersionFloor)
+    resolvedProductionVersionName = taggedVersionName
+    resolvedProductionVersionCode = stagingVersionCode
+} else {
+    stagingVersionName = "${stagingBaseVersionName}-${revisionSuffix}"
+    stagingVersionCode = stagingVersionFloor
+    resolvedProductionVersionName = "${productionBaseVersionName}-${revisionSuffix}"
+    resolvedProductionVersionCode = productionVersionCodeLocal
+}
+
+
+// #608: refuse a production release build that would not install as an
+// update over upstream V5.2.0 (versionCode 56). Without a tag the flavor
+// resolves to productionVersionCodeLocal (55) - Android refuses that as
+// a downgrade, so the release gate fails the build unless CI opts out
+// explicitly with SENTINEL_ALLOW_UNTAGGED_PRODUCTION=1. That hatch is
+// only for never-published builds (the verification APK on branch and
+// pull-request runs). It is refused when a release signing key is set
+// (CI_RELEASE_KEYSTORE or android.injected.signing.store.file) or the
+// build runs on a tag. A tagged name is packed by
+// sentinelVersionCode above; a tagged build whose versionCode still
+// sits at or below the floor fails instead of producing an uninstallable
+// APK.
+def allowUntaggedProduction = providers.environmentVariable('SENTINEL_ALLOW_UNTAGGED_PRODUCTION').getOrElse('') == '1'
+// The escape hatch is only for never-published builds.
+// Local ./gradlew test/build/assemble needs SENTINEL_ALLOW_UNTAGGED_PRODUCTION=1
+// or -Psentinel.versionName=X.Y.Z.
+if (allowUntaggedProduction) {
+    def releaseKeystore = providers.environmentVariable('CI_RELEASE_KEYSTORE').getOrElse('')
+    def injectedStore = findProperty('android.injected.signing.store.file')
+    def githubRef = providers.environmentVariable('GITHUB_REF').getOrElse('')
+    if (releaseKeystore || injectedStore || githubRef.startsWith('refs/tags/')) {
+        throw new GradleException(
+                "SENTINEL_ALLOW_UNTAGGED_PRODUCTION=1 is not allowed with a release signing key or on a tag build. See #608.")
+    }
+}
+
+afterEvaluate {
+    tasks.matching { it.name == 'preProductionReleaseBuild' }.configureEach {
+        doFirst {
+            if (taggedVersionName == null && !allowUntaggedProduction) {
+                throw new GradleException(
+                        "Refusing to build the production flavor without " +
+                                "-Psentinel.versionName=<tag> (or SENTINEL_VERSION_NAME): " +
+                                "versionCode would be ${productionVersionCodeLocal}, a downgrade from " +
+                                "upstream V5.2.0 (${productionVersionCodeFloor}). Set " +
+                                "SENTINEL_ALLOW_UNTAGGED_PRODUCTION=1 only for a build that is never " +
+                                "published. See #608.")
+            }
+            if (taggedVersionName != null && resolvedProductionVersionCode <= productionVersionCodeFloor) {
+                throw new GradleException(
+                        "Production versionCode ${resolvedProductionVersionCode} for " +
+                                "'${resolvedProductionVersionName}' does not install as an update over " +
+                                "upstream V5.2.0 (${productionVersionCodeFloor}). See #608.")
+            }
+        }
+    }
+}
+
 android {
     compileSdkVersion 35
     flavorDimensions "versionCode"
     defaultConfig {
         applicationId "com.samourai.sentinel"
-        minSdkVersion 21
+        minSdkVersion 24
         targetSdkVersion 33
-        versionCode 56
-        versionName '5.2.0'
-        multiDexEnabled true
+        versionCode stagingVersionCode
+        versionName stagingVersionName
+        multiDexEnabled = true
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
-    buildTypes {
-        release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+    // Release signing. Absent locally: assemble*Release stays unsigned.
+    // CI tag builds set these after decoding ANDROID_RELEASE_KEYSTORE_BASE64
+    // (see build-staging-apk.yml and the README). No keystore is committed.
+    def releaseStore = providers.environmentVariable("CI_RELEASE_KEYSTORE").getOrNull()
+    def releaseStorePass = providers.environmentVariable("ANDROID_RELEASE_STORE_PASSWORD").getOrNull()
+    def releaseAlias = providers.environmentVariable("ANDROID_RELEASE_KEY_ALIAS").getOrNull()
+    def releaseKeyPass = providers.environmentVariable("ANDROID_RELEASE_KEY_PASSWORD").getOrNull()
+    def hasReleaseKey = releaseStore && releaseStorePass && releaseAlias && releaseKeyPass && file(releaseStore).exists()
+
+    signingConfigs {
+        // Stable signing for CI-built test APKs so that successive builds
+        // can update over each other instead of failing signature checks.
+        // Only used when CI_DEBUG_KEYSTORE is set (see GitHub workflow).
+        ciDebug {
+            def ciKeystore = System.getenv("CI_DEBUG_KEYSTORE")
+            if (ciKeystore != null && file(ciKeystore).exists()) {
+                storeFile file(ciKeystore)
+                storePassword "android"
+                keyAlias "androiddebugkey"
+                keyPassword "android"
+            }
         }
-        applicationVariants.all { variant ->
-            variant.buildConfigField "String", "XOR_1", "\"" + getApiKey("XOR_1") + "\""
-            variant.buildConfigField "String", "XOR_2", "\"" + getApiKey("XOR_2") + "\""
+        // Not named "release": AGP would attach a signingConfigs.release
+        // to the release build type even when the keystore is missing.
+        ciRelease {
+            if (hasReleaseKey) {
+                storeFile file(releaseStore)
+                storePassword releaseStorePass
+                keyAlias releaseAlias
+                keyPassword releaseKeyPass
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            def ciKeystore = System.getenv("CI_DEBUG_KEYSTORE")
+            if (ciKeystore != null && file(ciKeystore).exists()) {
+                signingConfig signingConfigs.ciDebug
+            }
+        }
+
+        release {
+            // BuildConfig.DEBUG follows this flag. SentinelApplication plants
+            // MaskingDebugTree only when DEBUG is true.
+            debuggable false
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (hasReleaseKey) {
+                signingConfig signingConfigs.ciRelease
+            }
         }
     }
     packagingOptions {
         resources {
-            excludes += ['META-INF/versions/9/OSGI-INF/MANIFEST.MF', '/META-INF/{AL2.0,LGPL2.1}', 'META-INF/DEPENDENCIES.txt', 'META-INF/LICENSE.txt', 'META-INF/NOTICE.txt', 'META-INF/NOTICE', 'META-INF/LICENSE', 'META-INF/DEPENDENCIES', 'META-INF/notice.txt', 'META-INF/license.txt', 'META-INF/dependencies.txt', 'META-INF/LGPL2.1', 'META-INF/proguard/androidx-annotations.pro', '/META-INF/{AL2.0,LGPL2.1}', 'META-INF/DEPENDENCIES.txt', 'META-INF/LICENSE.txt', 'META-INF/NOTICE.txt', 'META-INF/NOTICE', 'META-INF/LICENSE', 'META-INF/DEPENDENCIES', 'META-INF/notice.txt', 'META-INF/license.txt', 'META-INF/dependencies.txt', 'META-INF/LGPL2.1', 'META-INF/proguard/androidx-annotations.pro', 'META-INF/kotlinx_coroutines_core.version']        }
+            excludes += ['META-INF/versions/9/OSGI-INF/MANIFEST.MF', '/META-INF/{AL2.0,LGPL2.1}', 'META-INF/DEPENDENCIES.txt', 'META-INF/LICENSE.txt', 'META-INF/NOTICE.txt', 'META-INF/NOTICE', 'META-INF/LICENSE', 'META-INF/DEPENDENCIES', 'META-INF/notice.txt', 'META-INF/license.txt', 'META-INF/dependencies.txt', 'META-INF/LGPL2.1', 'META-INF/proguard/androidx-annotations.pro', '/META-INF/{AL2.0,LGPL2.1}', 'META-INF/DEPENDENCIES.txt', 'META-INF/LICENSE.txt', 'META-INF/NOTICE.txt', 'META-INF/NOTICE', 'META-INF/LICENSE', 'META-INF/DEPENDENCIES', 'META-INF/notice.txt', 'META-INF/license.txt', 'META-INF/dependencies.txt', 'META-INF/LGPL2.1', 'META-INF/proguard/androidx-annotations.pro', 'META-INF/kotlinx_coroutines_core.version', 'META-INF/LICENSE.md']        }
     }
     productFlavors {
         production {
-            minSdkVersion 21
+            minSdkVersion 24
             applicationId 'com.samourai.sentinel'
             targetSdkVersion 33
-            versionCode 56
-            versionName '5.2.0'
+            versionCode resolvedProductionVersionCode
+            versionName resolvedProductionVersionName
             resValue "string", "app_name", "Sentinel"
-            resValue "string", "version_name", "5.2.0"
+            resValue "string", "version_name", resolvedProductionVersionName
         }
         staging {
             applicationId 'com.samourai.sentinel.staging'
             targetSdkVersion 33
-            versionCode 56
-            versionName '5.2.0'
-            resValue "string", "app_name", "Sentinel staging"
-            resValue "string", "version_name", "5.2.0"
+            versionCode stagingVersionCode
+            versionName stagingVersionName
+            // Labelled "Beta" so testers can tell it apart from a real Sentinel
+            // install on the same device (separate applicationId above).
+            resValue "string", "app_name", "Sentinel Beta"
+            resValue "string", "version_name", stagingVersionName
         }
     }
     compileOptions {
-        coreLibraryDesugaringEnabled true
         sourceCompatibility = 1.8
         targetCompatibility = 1.8
     }
@@ -64,27 +256,42 @@ android {
         viewBinding = true
         buildConfig = true
     }
-    namespace 'com.samourai.sentinel'
+    namespace = "com.samourai.sentinel"
     lint {
-        abortOnError false
-        checkReleaseBuilds false
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
+    // #210: Robolectric needs the merged app resources + manifest on the
+    // classpath so the bottom-sheet recreation test can inflate real
+    // layouts (see BottomSheetRecreationTest).
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+        }
     }
 }
 
+// The logcat gates shell out to these scripts. Without declaring them as
+// inputs, a script or allowlist edit leaves testStagingDebugUnitTest
+// UP-TO-DATE and a local run reports the previous result (#576).
+def logcatGates = files(
+        "${rootDir}/scripts/check-release-logcat.py",
+        "${rootDir}/scripts/check-log-backends.py",
+        "${rootDir}/scripts/check-release-dex.py",
+        "${rootDir}/scripts/check-app-libs.py",
+)
+tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+    inputs.files(logcatGates)
+}
+
 dependencies {
-    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.3'
     api fileTree(include: ['*.jar'], dir: 'libs')
     implementation 'androidx.preference:preference:1.2.1'
     def lifecycle_version = "2.2.0"
     def coroutines_version = '1.10.2'
-    def koin_version = '2.1.6'
+    def koin_version = '2.2.3'
     def topl_android_version = "2.1.2"
-    def room_version = "2.7.2"
-    def paging_version = "2.1.2"
-
-    // for tor dependency (kmp-tor 2.x; resource 409.x = tor 0.4.9.x)
-    def kmpTorRuntime = '2.6.0'
-    def kmpTorResource = '409.5.0'
+    def room_version = "2.7.1"
 
     configurations.all {
         exclude group: 'com.google.guava', module: 'listenablefuture'
@@ -101,23 +308,32 @@ dependencies {
         exclude group: 'org.json', module: 'json'
     }
     implementation project(':boltzmann-java')
+implementation 'it.unimi.dsi:fastutil:8.3.0'   // boltzmann public API exposes fastutil types (implementation-scoped in the module)
 
     implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
-    implementation 'org.apache.commons:commons-lang3:3.12.0'
-    implementation 'com.google.guava:guava:24.1-jre'
-    implementation 'com.google.code.gson:gson:2.9.0'
+    implementation 'org.apache.commons:commons-lang3:3.22.0'
+    implementation 'com.google.code.gson:gson:2.15.0'
     implementation 'com.google.android.material:material:1.4.0-beta01'
     implementation('com.google.zxing:core:3.4.1') {
         transitive = true
     }
 
-    implementation 'info.guardianproject:jtorctl:0.4.5.7'
 
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-core:$coroutines_version"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutines_version"
+    testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:$coroutines_version"
 
-    implementation 'com.squareup.okhttp3:okhttp:4.9.3'
-    implementation 'com.squareup.okhttp3:logging-interceptor:4.9.3'
+    // #564 / #576: one slf4j binding, and it writes nothing. 2.x loads a
+    // ServiceLoader provider that can write logcat even from a jar in libs/.
+    implementation 'org.slf4j:slf4j-nop:1.7.36'
+    implementation('org.slf4j:slf4j-api') {
+        version {
+            strictly '[1.7,1.8)'
+        }
+    }
+
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.squareup.okhttp3:logging-interceptor:4.12.0'
     implementation 'com.squareup.picasso:picasso:2.8'
     implementation 'com.jakewharton.timber:timber:4.7.1'
 
@@ -139,11 +355,18 @@ dependencies {
     implementation "androidx.webkit:webkit:1.4.0"
     implementation "androidx.room:room-runtime:$room_version"
     ksp "androidx.room:room-compiler:$room_version"
+    // SQLCipher opens the Room file. The passphrase is a Keystore-wrapped
+    // random key, not the PIN.
+    implementation 'net.zetetic:sqlcipher-android:4.17.0'
+    testImplementation 'io.github.willena:sqlite-jdbc:3.53.4.0'
 
     // optional - Kotlin Extensions and Coroutines support for Room
     implementation "androidx.room:room-ktx:$room_version"
-    implementation "androidx.paging:paging-runtime-ktx:$paging_version" // For Kotlin use paging-runtime-ktx
     implementation "androidx.room:room-rxjava2:$room_version"
+    // Robolectric: Android Context for Room in-memory unit tests (#5)
+    testImplementation "org.robolectric:robolectric:4.14.1"
+    testImplementation "androidx.test:core:1.6.1"
+    testImplementation "androidx.test.ext:junit:1.2.1"
 
     implementation "io.insert-koin:koin-android:$koin_version"
     implementation "io.insert-koin:koin-androidx-viewmodel:$koin_version"
@@ -152,30 +375,24 @@ dependencies {
 
     //Test Libs
     testImplementation "junit:junit:4.13.2"
+    testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
     // The android.jar used for unit tests stubs org.json to throw
     // "not mocked", so tests that parse JSON need the real implementation.
-    testImplementation 'org.json:json:20240303'
+    testImplementation 'org.json:json:20260814'
     androidTestImplementation 'androidx.test.ext:junit:1.1.3'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.4.0'
 
     // tor dependency
-    implementation "io.matthewnelson.kmp-tor:runtime:$kmpTorRuntime"
-    implementation "io.matthewnelson.kmp-tor:runtime-service:$kmpTorRuntime"
-    implementation "io.matthewnelson.kmp-tor:resource-exec-tor:$kmpTorResource"
+    implementation "io.matthewnelson.kmp-tor:runtime:2.6.0"
+    implementation "io.github.rodvar.kmp-tor:resource-noexec-tor:409.16.0"
     implementation (project(':hummingbird-android'))
-    implementation ('com.sparrowwallet:hummingbird:1.6.6')
+    implementation ('com.sparrowwallet:hummingbird:1.7.4')
     implementation "com.mikepenz:itemanimators:1.1.0"
 }
 repositories {
     mavenCentral()
 }
 
-
-def getApiKey(key) {
-    def Properties props = new Properties()
-//    props.load(new FileInputStream(new File('samourai.api')))
-    return props[key]
-}
 
 // Define publish tasks for each module
 tasks.register("publishAllModules") {

@@ -107,7 +107,6 @@
     <string name="decryption_error">Beim Entschlüsseln des Wallet-Backups ist ein Fehler aufgetreten. Bitte nochmal versuchen.</string>
     <string name="restore_wallet_from_backup">Wallet aus Backup wiederherstellen</string>
 
-    <string name="choose_email_client">E-Mail-Programm wählen:</string>
 
     <string name="bip32_account">BIP32-Account</string>
     <string name="bip44_account">BIP44/49-Account</string>
@@ -157,7 +156,9 @@
 
     <string name="permission_alert_dialog_title_camera">Zugriff auf Kamera erforderlich</string>
     <string name="permission_dialog_message_camera">Deine Wallet benötigt Zugriff auf die Kamera, um QR-Codes scannen zu können.</string>
-	
+
+    <string name="pin_pad_backspace">Rücktaste</string>
+
 </resources>
 
 <!-- Hinweis: 

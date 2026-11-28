@@ -19,7 +19,7 @@ version = '1.0.12'
 description = 'xmanager-protocol'
 java.sourceCompatibility = JavaVersion.VERSION_1_8
 
-tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+compileKotlin {
     kotlinOptions {
         jvmTarget = "1.8"
     }

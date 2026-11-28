@@ -2,9 +2,9 @@ package com.samourai.sentinel.data.exchange
 
 import com.samourai.sentinel.api.ApiService
 import com.samourai.sentinel.ui.utils.PrefsUtil
+import com.samourai.sentinel.helpers.SafeJson
 import okhttp3.Request
 import okhttp3.Response
-import org.json.JSONObject
 import org.koin.java.KoinJavaComponent
 import org.koin.java.KoinJavaComponent.inject
 import timber.log.Timber
@@ -64,29 +64,32 @@ class CoinGeckoExchangeProvider : ExchangeProviderImpl {
             val request = Request.Builder()
                 .url(coingeckoEndpoint + prefsUtil.selectedCurrency?.lowercase())
                 .build()
-            try {
-                val response = apiService.request(request)
-                if (response.isSuccessful) {
-                    val body = response.body?.string()
-                    body?.let { responseBody ->
-                        val jsonObject = JSONObject(responseBody)
-                        var avgPrice: Long? = null
-                        when {
-                            jsonObject.has("bitcoin") -> {
-                                avgPrice = jsonObject.getJSONObject("bitcoin").getLong(prefsUtil.selectedCurrency!!.lowercase());
-                            }
-                        }
-                        avgPrice?.let {
-                            setRate(it)
+            val response = apiService.request(request)
+            if (response.isSuccessful) {
+                val body = response.body?.string()
+                body?.let { responseBody ->
+                    val jsonObject = SafeJson.parseObject(responseBody)
+                    var avgPrice: Long? = null
+                    when {
+                        jsonObject.has("bitcoin") -> {
+                            avgPrice = jsonObject.getJSONObject("bitcoin").getLong(prefsUtil.selectedCurrency!!.lowercase());
                         }
                     }
+                    avgPrice?.let {
+                        setRate(it)
+                    }
                 }
-            } catch (e: ApiService.ApiNotConfigured) {
-                throw CancellationException(e.message)
             }
-
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiService.ApiNotConfigured) {
+            // Throwable, not Exception. Rethrow it so the rate job fails
+            // for real instead of looking cancelled.
+            Timber.e(e, "coingecko rate fetch has no API endpoint")
+            throw e
         } catch (e: Exception) {
-            throw CancellationException(e.message)
+            Timber.e(e, "coingecko rate fetch failed")
+            throw e
         }
     }
 }

@@ -34,6 +34,74 @@
         android:layout_marginTop="?attr/actionBarSize">
 
         <TextView
+            android:id="@+id/network_category_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="16dp"
+            android:layout_marginEnd="8dp"
+            android:text="@string/network_category"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <LinearLayout
+            android:id="@+id/network_bitcoin_layout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center_horizontal|center_vertical"
+            android:orientation="horizontal"
+            app:layout_constraintTop_toBottomOf="@+id/network_category_header">
+
+            <ImageView
+                android:id="@+id/network_bitcoin_status_icon"
+                android:layout_width="64dp"
+                android:layout_height="wrap_content"
+                android:src="@drawable/circle_shape"
+                app:tint="@color/disabledRed" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/network_bitcoin_row_title"
+                    android:textColor="@color/white"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/network_bitcoin_status"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/network_mainnet" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/networking_network_switch_btn"
+                style="@style/Base.Widget.AppCompat.Button.Borderless"
+                android:layout_width="116dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:text="@string/network_switch_to_testnet"
+                android:textColor="#6eb8c5" />
+        </LinearLayout>
+
+        <View
+            android:id="@+id/network_section_divider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="12dp"
+            android:background="#A95F5F5F"
+            app:layout_constraintTop_toBottomOf="@+id/network_bitcoin_layout" />
+
+        <TextView
             android:id="@+id/textView7"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -45,7 +113,7 @@
             android:textStyle="bold"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent" />
+            app:layout_constraintTop_toBottomOf="@+id/network_section_divider" />
 
 
         <LinearLayout
@@ -179,22 +247,21 @@
 
                 <ImageView
                     android:id="@+id/network_tor_status_icon"
-                    android:layout_width="wrap_content"
+                    android:layout_width="64dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="3"
                     android:src="@drawable/circle_shape"
                     app:tint="@color/disabledRed" />
 
                 <LinearLayout
-                    android:layout_width="84dp"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="3"
+                    android:layout_weight="1"
                     android:orientation="vertical">
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Tor Routing       "
+                        android:text="Tor Routing"
                         android:textColor="@color/white"
                         android:textStyle="bold" />
 
@@ -208,11 +275,10 @@
 
                 <Button
                     android:id="@+id/networking_tor_renew"
-                    android:layout_width="wrap_content"
                     style="@style/Base.Widget.AppCompat.Button.Borderless"
+                    android:layout_width="84dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="4dp"
-                    android:layout_weight="0.5"
                     android:text="@string/renew"
                     android:textAlignment="center"
                     android:textColor="#6eb8c5"
@@ -221,10 +287,9 @@
                 <Button
                     android:id="@+id/networking_tor_btn"
                     style="@style/Base.Widget.AppCompat.Button.Borderless"
-                    android:layout_width="wrap_content"
+                    android:layout_width="116dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="4dp"
-                    android:layout_weight="1.2"
                     android:text="Disable"
                     android:textColor="#6eb8c5" />
 
@@ -237,65 +302,192 @@
 
             </View>
 
+            <!-- The status sits right under the title, beside the buttons, like
+                 the Tor row. #488: while derivation paths register (or a
+                 partial round's residue shows), DojoRowLayout moves it below
+                 the buttons, across the whole column (network_dojo_column),
+                 so the long progress label is not squeezed beside Details
+                 and Disable. The counter's own line is progressText's
+                 newline. -->
             <LinearLayout
                 android:id="@+id/network_dojo_layout"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginVertical="12dp"
-                android:gravity="center_horizontal|center_vertical"
+                android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:visibility="visible">
 
                 <ImageView
                     android:id="@+id/network_dojo_status_icon"
-                    android:layout_width="wrap_content"
+                    android:layout_width="64dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:src="@drawable/circle_shape"
                     app:tint="@color/disabledRed" />
 
                 <LinearLayout
-                    android:layout_width="84dp"
+                    android:id="@+id/network_dojo_column"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="3"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:id="@+id/network_dojo_title_block"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Dojo Full Node"
+                                android:textColor="@color/white"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/network_dojo_status"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:breakStrategy="simple"
+                                android:hyphenationFrequency="none"
+                                android:text="Disabled" />
+                        </LinearLayout>
+
+                        <!-- Only visible while a Dojo is actually paired. -->
+                        <Button
+                            android:id="@+id/networking_dojo_details_btn"
+                            style="@style/Base.Widget.AppCompat.Button.Borderless"
+                            android:layout_width="84dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:text="@string/dojo_pairing_details"
+                            android:textColor="#6eb8c5"
+                            android:visibility="gone"
+                            tools:visibility="visible" />
+
+                        <Button
+                            android:id="@+id/networking_dojo_btn"
+                            style="@style/Base.Widget.AppCompat.Button.Borderless"
+                            android:layout_width="116dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:gravity="center"
+                            android:maxLines="2"
+                            android:text="Disable"
+                            android:textColor="#6eb8c5" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#A95F5F5F">
+
+            </View>
+
+            <LinearLayout
+                android:id="@+id/network_explorer_layout"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginVertical="12dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="false"
+                android:focusable="false"
+                android:gravity="center_horizontal|center_vertical"
+                android:orientation="horizontal"
+                android:paddingEnd="16dp">
+
+                <ImageView
+                    android:id="@+id/network_explorer_status_icon"
+                    android:layout_width="64dp"
+                    android:layout_height="wrap_content"
+                    android:src="@drawable/circle_shape"
+                    app:tint="@color/disabledRed" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
                     android:orientation="vertical">
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Dojo Full Node"
+                        android:text="@string/network_block_explorer"
                         android:textColor="@color/white"
                         android:textStyle="bold" />
 
                     <TextView
-                        android:id="@+id/network_dojo_status"
+                        android:id="@+id/network_explorer_status"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Disabled" />
+                        android:text="@string/explorer_status_checking" />
+
+                    <TextView
+                        android:id="@+id/network_explorer_detail"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone" />
                 </LinearLayout>
+            </LinearLayout>
 
-                <!-- Only visible while a Dojo is actually paired. -->
-                <Button
-                    android:id="@+id/networking_dojo_details_btn"
-                    style="@style/Base.Widget.AppCompat.Button.Borderless"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="4dp"
-                    android:layout_weight=".5"
-                    android:text="@string/dojo_pairing_details"
-                    android:textColor="#6eb8c5"
-                    android:visibility="gone"
-                    tools:visibility="visible" />
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#A95F5F5F">
 
-                <Button
-                    android:id="@+id/networking_dojo_btn"
-                    style="@style/Base.Widget.AppCompat.Button.Borderless"
-                    android:layout_width="wrap_content"
+            </View>
+
+            <!-- Which Dojo Bay the Community Dojos list reads. Tap to edit. -->
+            <LinearLayout
+                android:id="@+id/network_directory_layout"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginVertical="12dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingEnd="16dp">
+
+                <!-- Dojo Bay's own mark in the status column the other rows use. -->
+                <ImageView
+                    android:id="@+id/network_directory_icon"
+                    android:layout_width="64dp"
+                    android:layout_height="24dp"
+                    android:contentDescription="@string/network_directory_logo_description"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_dojobay_logo" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="4dp"
-                    android:layout_weight=".4"
-                    android:text="Disable"
-                    android:textColor="#6eb8c5" />
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/network_directory_row_title"
+                        android:textColor="@color/white"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/network_directory_status"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
             </LinearLayout>
 
             <View

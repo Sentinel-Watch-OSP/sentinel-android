@@ -56,6 +56,7 @@
         <item name="materialAlertDialogTitleTextStyle">@style/TitleTextStyle</item>
         <item name="buttonBarPositiveButtonStyle">@style/PositiveButtonStyle</item>
         <item name="buttonBarNegativeButtonStyle">@style/NegativeButtonStyle</item>
+        <item name="buttonBarNeutralButtonStyle">@style/NeutralButtonStyle</item>
     </style>
 
     <style name="SentinelThemeDialog" parent="MaterialAlertDialog.MaterialComponents">
@@ -78,6 +79,10 @@
     </style>
 
     <style name="NegativeButtonStyle" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="android:textColor">@color/white</item>
+    </style>
+
+    <style name="NeutralButtonStyle" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
         <item name="android:textColor">@color/white</item>
     </style>
 
@@ -182,6 +187,12 @@
 
     <style name="Widget.MPM.Item" parent="">
         <item name="android:background">?attr/listChoiceBackgroundIndicator</item>
+    </style>
+
+    <!-- The PayNym avatar in the pre-pair dialog: 8dp rounded corners. -->
+    <style name="SignerAvatarShape" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">8dp</item>
     </style>
 
 </resources>

@@ -5,7 +5,10 @@ import androidx.lifecycle.MutableLiveData
 import com.samourai.sentinel.data.PubKeyCollection
 import com.samourai.sentinel.data.db.PayloadReadException
 import com.samourai.sentinel.data.db.SentinelCollectionStore
+import com.samourai.sentinel.util.CollectionImportDecision
+import com.samourai.sentinel.util.applyCollectionImportPlan
 import com.samourai.sentinel.util.dataBaseScope
+import com.samourai.sentinel.util.planCollectionImport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -18,7 +21,12 @@ import kotlin.collections.ArrayList
 
 class CollectionRepository {
 
-    val pubKeyCollections: ArrayList<PubKeyCollection> = arrayListOf()
+    // #93-C: field sealed - census (post-#97, re-verified post-#151,
+    // main+test) has zero external references; access goes through
+    // collectionsSnapshot(), findById(), and the locked mutators below.
+    // Sealing makes the #89 lock-jumping shape structurally impossible
+    // in future code.
+    private val pubKeyCollections: ArrayList<PubKeyCollection> = arrayListOf()
     val collectionsLiveData: MutableLiveData<ArrayList<PubKeyCollection>> = MutableLiveData()
 
     /**
@@ -36,6 +44,13 @@ class CollectionRepository {
     private var isPayloadUsable = false
 
     /**
+     * #289: false until this process has successfully read the payload
+     * (or the user has explicitly reset). An export of the in-memory
+     * list before that is an empty backup that reports success.
+     */
+    fun isPayloadLoaded(): Boolean = isPayloadUsable
+
+    /**
      * Serializes every write to the single payload file.
      *
      * The previous `@Synchronized fun sync()` only guarded the *launching* of the
@@ -46,27 +61,128 @@ class CollectionRepository {
 
     private val sentinelCollectionStore: SentinelCollectionStore by inject(SentinelCollectionStore::class.java)
 
+    /**
+     * #89: deep structural snapshot for callers that must iterate collections
+     * without racing import/edit mutations. The outer list and every
+     * collection's `pubs` list are fresh copies; the `PubKeyModel` elements
+     * are shared, so field updates remain visible - this guarantees
+     * structural stability, not field immutability.
+     */
+    fun collectionsSnapshot(): ArrayList<PubKeyCollection> =
+        synchronized(pubKeyCollections) {
+            pubKeyCollections.mapTo(ArrayList()) { it.copy(pubs = ArrayList(it.pubs)) }
+        }
+
     fun addNew(pubKeyCollection: PubKeyCollection) {
-        pubKeyCollection.id = UUID.randomUUID().toString()
-        pubKeyCollections.add(pubKeyCollection)
+        // #89: mutators now hold the same monitor the readers lock on. The
+        // previous bare add/delete/update raced xpubVotes' synchronized read
+        // and every bare external reader (CME on the backup-import path).
+        synchronized(pubKeyCollections) {
+            pubKeyCollection.id = UUID.randomUUID().toString()
+            pubKeyCollections.add(pubKeyCollection)
+        }
         this.sync()
     }
 
+    /**
+     * Applies a non-clearing import as one write.
+     *
+     * The plan is taken from the collections held right now, under the
+     * same lock as the write. Exact key sets and a unique subset or
+     * superset merge on their own. Any other shared-key case stays
+     * unresolved unless [decisions] chooses it, and an unresolved
+     * collection fails the import before anything is written. The
+     * result is checked against the list it was planned from: an
+     * existing collection has to still be there, and its keys stay,
+     * with new keys only appended. The payload write is awaited. If
+     * the check or the write fails, the in-memory list is left as it
+     * was, so a later sync cannot persist a partial import.
+     */
+    internal suspend fun applyCollectionImport(
+        incoming: List<PubKeyCollection>,
+        decisions: Map<Int, CollectionImportDecision> = emptyMap(),
+    ) {
+        withContext(Dispatchers.IO) {
+            writeMutex.withLock {
+                synchronized(pubKeyCollections) {
+                    if (!isPayloadUsable) {
+                        throw IllegalStateException(
+                            "Collections payload is not in a known-good state"
+                        )
+                    }
+                    val before = pubKeyCollections.map { collection ->
+                        collection.copy(pubs = ArrayList(collection.pubs.map { it.copy() }))
+                    }
+                    val plan = planCollectionImport(before, incoming, decisions)
+                    val next = applyCollectionImportPlan(before, plan)
+                    sentinelCollectionStore.getCollectionStore().write(next)
+                    pubKeyCollections.clear()
+                    pubKeyCollections.addAll(next)
+                }
+            }
+        }
+        this.emit()
+    }
+
     fun delete(index: Int) {
-        pubKeyCollections.removeAt(index)
+        synchronized(pubKeyCollections) {
+            if (index < 0 || index >= pubKeyCollections.size) return
+            pubKeyCollections.removeAt(index)
+        }
         this.sync()
     }
 
     fun update(pubKeyCollection: PubKeyCollection, index: Int) {
-        if (index < 0 || index >= pubKeyCollections.size) return
-        pubKeyCollections[index] = pubKeyCollection
-        pubKeyCollections[index].updateBalance()
+        synchronized(pubKeyCollections) {
+            if (index < 0 || index >= pubKeyCollections.size) return
+            pubKeyCollections[index] = pubKeyCollection
+            pubKeyCollections[index].updateBalance()
+        }
         this.sync()
     }
 
 
     fun findById(id: String): PubKeyCollection? {
-        return pubKeyCollections.find { it.id == id }
+        // #89: bare find could CME against a concurrent mutator. Returns the
+        // LIVE object on purpose - callers (CollectionEdit) mutate it and
+        // then persist via update(), which resolves by data-class equality.
+        return synchronized(pubKeyCollections) {
+            pubKeyCollections.find { it.id == id }
+        }
+    }
+
+    /**
+     * AWAITED persistence (#48): sync() launches its disk write on
+     * dataBaseScope fire-and-forget, so N addNew() calls queue N writes
+     * (list snapshots of 1, 2, ... N collections). A restart-triggered
+     * read() can take writeMutex before those coroutines start and see a
+     * partial list - the "imported 1 of 3, second attempt got all 3" bug.
+     * This variant waits for the queued writes, then writes the complete
+     * list inline, and rethrows write failures so callers report honestly.
+     */
+    suspend fun syncNow() {
+        if (!isPayloadUsable) {
+            Timber.w("syncNow() suppressed: payload is not in a known-good state")
+            emit()
+            return
+        }
+        val snapshot: ArrayList<PubKeyCollection>
+        synchronized(pubKeyCollections) {
+            val dupRemoved = pubKeyCollections.distinctBy { it.id }
+            pubKeyCollections.clear()
+            pubKeyCollections.addAll(dupRemoved)
+            // #89: deep copy. Data-class copy() is shallow - the previous
+            // snapshot only owned the outer list, so the IO writer could
+            // still CME serializing a collection's pubs while import/edit
+            // mutated it.
+            snapshot = ArrayList(pubKeyCollections.map { it.copy(pubs = ArrayList(it.pubs)) })
+        }
+        withContext(Dispatchers.IO) {
+            writeMutex.withLock {
+                sentinelCollectionStore.getCollectionStore().write(snapshot)
+            }
+        }
+        this.emit()
     }
 
     /**
@@ -74,33 +190,34 @@ class CollectionRepository {
      * sync needs to be called after changing collection (edit,delete,add)
      */
     fun sync() {
-        // Never persist on top of a payload we failed to read.
-        if (!isPayloadUsable) {
-            Timber.w("sync() suppressed: payload is not in a known-good state")
-            emit()
-            return
-        }
-
-        val snapshot: ArrayList<PubKeyCollection>
-        synchronized(pubKeyCollections) {
-            val dupRemoved = pubKeyCollections.distinctBy { it.id }
-            pubKeyCollections.clear()
-            pubKeyCollections.addAll(dupRemoved)
-            // Hand the writer its own copy so it cannot observe concurrent mutation
-            // from fetchFromServer while serializing.
-            snapshot = ArrayList(pubKeyCollections.map { it.copy() })
-        }
-
         dataBaseScope.launch(Dispatchers.IO) {
+            // Check at write time: usability can flip between the call
+            // and this coroutine's dispatch.
+            if (!isPayloadUsable) {
+                Timber.w("sync() suppressed: payload is not in a known-good state")
+                emit()
+                return@launch
+            }
+
+            // Snapshot needs to be taken inside the write-mutex block
+            // to prevent outdated snapshots being written
             writeMutex.withLock {
+                val snapshot: ArrayList<PubKeyCollection>
+                synchronized(pubKeyCollections) {
+                    val dupRemoved = pubKeyCollections.distinctBy { it.id }
+                    pubKeyCollections.clear()
+                    pubKeyCollections.addAll(dupRemoved)
+                    // Own copy so concurrent mutation cannot race serialization.
+                    snapshot = ArrayList(pubKeyCollections.map { it.copy(pubs = ArrayList(it.pubs)) })
+                }
                 try {
                     sentinelCollectionStore.getCollectionStore().write(snapshot)
                 } catch (e: Exception) {
                     Timber.e(e, "Failed to persist collections")
                 }
             }
+            this@CollectionRepository.emit()
         }
-        this.emit()
     }
 
     /**
@@ -139,21 +256,32 @@ class CollectionRepository {
 
 
     private fun emit() {
+        // #89: deep copy. Observers receive structurally stable snapshots, so
+        // inner pubs mutation during import can no longer CME a consumer
+        // iterating what it was handed.
         val array = synchronized(pubKeyCollections) {
             pubKeyCollections.distinctBy { it.id }
+                .mapTo(ArrayList()) { it.copy(pubs = ArrayList(it.pubs)) }
         }
-        collectionsLiveData.postValue(array as ArrayList<PubKeyCollection>)
+        collectionsLiveData.postValue(array)
     }
 
     fun update(pubKeyCollection: PubKeyCollection) {
-        if (this.pubKeyCollections.contains(pubKeyCollection)) {
-            return this.update(pubKeyCollection, this.pubKeyCollections.indexOf(pubKeyCollection))
+        // #89: contains/indexOf raced mutators between the two scans; resolve
+        // the index under one lock acquisition instead.
+        val index = synchronized(pubKeyCollections) {
+            val idx = this.pubKeyCollections.indexOf(pubKeyCollection)
+            if (idx == -1) null else idx
         }
+        if (index != null) this.update(pubKeyCollection, index)
     }
 
     suspend fun remove(id: String) = withContext(Dispatchers.IO) {
-        val item = pubKeyCollections.find { it.id == id }
-        pubKeyCollections.remove(item)
+        // #89: find/remove raced readers; mutation now under the monitor.
+        synchronized(pubKeyCollections) {
+            val item = pubKeyCollections.find { it.id == id }
+            pubKeyCollections.remove(item)
+        }
         sync()
     }
 

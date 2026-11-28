@@ -13,7 +13,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.imageview.ShapeableImageView
 import com.google.zxing.BarcodeFormat
@@ -21,7 +20,10 @@ import com.google.zxing.WriterException
 import com.google.zxing.client.android.Contents
 import com.google.zxing.client.android.encode.QRCodeEncoder
 import com.samourai.sentinel.R
+import com.samourai.sentinel.core.DojoReportedVersion
+import com.samourai.sentinel.ui.utils.PrefsUtil
 import com.samourai.sentinel.ui.views.GenericBottomSheet
+import com.samourai.sentinel.ui.views.keepScreenshotsBlocked
 import org.json.JSONObject
 import org.koin.java.KoinJavaComponent.inject
 import timber.log.Timber
@@ -32,20 +34,32 @@ import timber.log.Timber
  * Shows a QR of the full pairing payload (so another device can be paired) plus
  * the individual fields as selectable text.
  *
- * The payload embeds the node's API key, so the sheet is created with
- * [GenericBottomSheet]'s `secure` flag to set FLAG_SECURE, matching how the app
- * already treats public keys and transaction details.
+ * #511: the payload embeds the node's API key. This window blocks
+ * screenshots whatever Disable Screenshots says. The flag is set on
+ * this sheet's own dialog window and is not applied to the host
+ * activity, so closing the sheet leaves other screens on the setting.
  */
-class DojoCredentialsBottomSheet(
-    secure: Boolean = true
-) : GenericBottomSheet(secure = secure) {
+class DojoCredentialsBottomSheet : GenericBottomSheet() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // A restore can replay arguments saved when this sheet still
+        // followed the setting. The payload, QR, and API key stay
+        // secure either way, including that replay.
+        val args = arguments ?: Bundle().also { arguments = it }
+        args.putBoolean(GenericBottomSheet.ARG_SECURE, true)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
+        return super.onCreateDialog(savedInstanceState).also { created ->
+            created.window?.keepScreenshotsBlocked()
+        }
+    }
 
     private val dojoUtility: DojoUtility by inject(DojoUtility::class.java)
+    private val prefsUtil: PrefsUtil by inject(PrefsUtil::class.java)
 
     override fun getTheme(): Int = R.style.AppTheme_BottomSheet_Theme
-
-    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog =
-        BottomSheetDialog(requireContext(), theme)
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -55,6 +69,7 @@ class DojoCredentialsBottomSheet(
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        dialog?.window?.keepScreenshotsBlocked()
 
         val toolbar = view.findViewById<MaterialToolbar>(R.id.dojoCredentialsToolbar)
         val qrImage = view.findViewById<ShapeableImageView>(R.id.dojoPairingQr)
@@ -71,13 +86,15 @@ class DojoCredentialsBottomSheet(
 
         toolbar.setNavigationOnClickListener { dismiss() }
 
+        renderDirectoryHeader(view, dojoUtility.getPairing()?.url)
+
         val rawPayload = dojoUtility.exportDojoPayload()
         if (rawPayload.isNullOrBlank()) {
             // Should not happen (the entry point is hidden when no Dojo is paired),
             // but fail visibly rather than showing a screen of empty fields.
             Toast.makeText(
                 requireContext(),
-                "No Dojo pairing details available",
+                getString(R.string.dojo_pairing_details_unavailable),
                 Toast.LENGTH_SHORT
             ).show()
             dismiss()
@@ -88,7 +105,11 @@ class DojoCredentialsBottomSheet(
         urlValue.text = pairing?.url.orPlaceholder()
         apiKeyValue.text = pairing?.apikey.orPlaceholder()
         typeValue.text = pairing?.type.orPlaceholder()
-        versionValue.text = pairing?.version.orPlaceholder()
+        // The version the Dojo itself reports; the pairing code's only
+        // until the Dojo has first answered (DojoReportedVersion).
+        versionValue.text = DojoReportedVersion.display(
+            prefsUtil.dojoReportedVersion, pairing?.version,
+        ).orPlaceholder()
 
         // Pretty-print so the payload is readable rather than one long line.
         payloadValue.text = prettyPrint(rawPayload)
@@ -102,11 +123,40 @@ class DojoCredentialsBottomSheet(
         copyApiKeyButton.setOnClickListener {
             val key = pairing?.apikey
             if (key.isNullOrBlank()) {
-                Toast.makeText(requireContext(), "No API key found", Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), getString(R.string.no_api_key_found), Toast.LENGTH_SHORT).show()
             } else {
                 copyToClipboard("Dojo API key", key)
             }
         }
+    }
+
+    /**
+     * Shows the Dojo Bay directory name + country flag for the connected
+     * Dojo, if this pairing came from the directory and the snapshot still
+     * matches the paired URL. Hidden otherwise - never shows a stale label.
+     */
+    private fun renderDirectoryHeader(view: View, pairingUrl: String?) {
+        val header = view.findViewById<View>(R.id.dojoDirectoryHeader)
+        val flag = view.findViewById<TextView>(R.id.dojoDirectoryFlag)
+        val name = view.findViewById<TextView>(R.id.dojoDirectoryName)
+        val savedUrl = prefsUtil.dojoDisplayUrl
+        val displayName = prefsUtil.dojoDisplayName
+        val displayFlag = prefsUtil.dojoDisplayFlag
+        if (pairingUrl == null || savedUrl != pairingUrl ||
+            (displayName == null && displayFlag == null)) {
+            // Manual pairing, re-pair elsewhere, or restored payload without
+            // directory metadata: no header rather than a blank or stale one.
+            header.visibility = View.GONE
+            return
+        }
+        name.text = displayName ?: getString(R.string.dojo_unnamed)
+        if (displayFlag != null) {
+            flag.text = displayFlag
+            flag.visibility = View.VISIBLE
+        } else {
+            flag.visibility = View.GONE
+        }
+        header.visibility = View.VISIBLE
     }
 
     private fun String?.orPlaceholder(): String =
@@ -145,7 +195,7 @@ class DojoCredentialsBottomSheet(
             target.visibility = View.GONE
             Toast.makeText(
                 requireContext(),
-                "Could not render pairing QR code",
+                getString(R.string.dojo_qr_render_failed),
                 Toast.LENGTH_SHORT
             ).show()
             return

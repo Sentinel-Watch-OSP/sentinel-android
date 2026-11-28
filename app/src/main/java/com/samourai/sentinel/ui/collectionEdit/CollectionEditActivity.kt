@@ -3,16 +3,17 @@ package com.samourai.sentinel.ui.collectionEdit
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.viewModels
 import androidx.core.widget.NestedScrollView
-import androidx.core.widget.doOnTextChanged
 import androidx.lifecycle.Observer
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -29,6 +30,7 @@ import com.samourai.sentinel.databinding.ActivityCollectionEditBinding
 import com.samourai.sentinel.tor.EnumTorState
 import com.samourai.sentinel.tor.SentinelTorManager
 import com.samourai.sentinel.ui.SentinelActivity
+import com.samourai.sentinel.ui.dojo.PubKeyRescanner
 import com.samourai.sentinel.ui.fragments.AddNewPubKeyBottomSheet
 import com.samourai.sentinel.ui.fragments.QRBottomSheetDialog
 import com.samourai.sentinel.ui.home.HomeActivity
@@ -44,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 import org.koin.java.KoinJavaComponent.inject
 
 
@@ -64,24 +67,46 @@ class CollectionEditActivity : SentinelActivity() {
     private var pressedX: Float = 0.0F
     private var pressedY: Float = 0.0F
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    /**
+     * Claimed only after the name validates, and held through a successful
+     * save so a second tap cannot add the collection again. Released if
+     * saving throws or nothing was written, so a failed attempt can be
+     * retried. A blank name never claims it.
+     */
+    private var saveInFlight = false
+
+    override fun onCreateAdmitted(savedInstanceState: Bundle?) {
         binding = ActivityCollectionEditBinding.inflate(layoutInflater)
         val view = binding.root
         setContentView(view)
         setSupportActionBar(binding.toolbarCollectionDetails)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
-        checkIntent()
+        // #500: take the handoff only on the first admission. The
+        // ViewModel survives an in-process recreation and already holds
+        // the collection, the key list, and the name draft. A process
+        // death builds a new ViewModel, so checkIntent runs again and the
+        // spent token still degrades to the stored keys.
+        if (!viewModel.isEditorAdmitted()) {
+            viewModel.admitEditor()
+            checkIntent()
+        }
 
 
         viewModel.getCollection().observe(this) {
-            binding.collectionEdiText.setText(it.collectionLabel.trimEnd())
+            // The name field is a draft. Writing each keystroke onto the
+            // live collection published an unconfirmed name (Back could
+            // not drop it; the next sync persisted it) and a Save that
+            // re-emitted this LiveData rebound the screen mid-tap.
+            // A recreation shows the draft captured with the activity,
+            // not the stored label.
+            val draft = viewModel.nameDraft()
+            binding.collectionEdiText.setText(draft ?: it.collectionLabel.trimEnd())
             pubKeyAdapter.setIsImportFromWallet(it.isImportFromWallet)
-            setUpPubKeyList()
-            binding.collectionEdiText.doOnTextChanged { text, _, _, _ ->
-                it.collectionLabel = text.toString()
+            if (it.isImportFromWallet) {
+                binding.addNewPubFab.visibility = View.GONE
             }
+            setUpPubKeyList()
         }
 
 
@@ -91,7 +116,7 @@ class CollectionEditActivity : SentinelActivity() {
 
         viewModel.message.observe(this, Observer {
             if (it != null) {
-                if (it.isEmpty()) {
+                if (it.isEmpty() || isFinishing) {
                     return@Observer
                 }
                 AndroidUtil.hideKeyboard(this)
@@ -145,8 +170,20 @@ class CollectionEditActivity : SentinelActivity() {
                     binding.addNewPubFab.visibility = View.GONE
                 // Check if any new Public key is passed through intent
                 // we will set last item as editable so the new Public key  will be shown in edit layout
-                if (intent.extras!!.containsKey("pubKey")) {
-                    val newPubKey = intent.extras!!.getParcelable<PubKeyModel>("pubKey")
+                if (intent.extras!!.containsKey(EXTRA_PUBKEY_TOKEN)) {
+                    // #484: only an opaque single-use token rides the Intent;
+                    // the PubKeyModel comes from the process-local PubKeyRequests.
+                    val newPubKey = PubKeyRequests.take(intent.extras?.getString(EXTRA_PUBKEY_TOKEN))?.pubKeyModel
+                    if (newPubKey == null) {
+                        // Spent token (activity recreated after process death)
+                        // or stale Intent: degrade to the no-key view instead
+                        // of crashing - the key can simply be added again.
+                        viewModel.setPubKeys(model.pubs)
+                        if (model.pubs.isNotEmpty()) {
+                            pubKeyAdapter.setEditingPubKey(model.pubs[model.pubs.lastIndex].pubKey)
+                        }
+                        return
+                    }
 
                     if (newPubKey?.pubKey?.let { model.getPubKey(it) } != null) {
                         this@CollectionEditActivity.showFloatingSnackBar(
@@ -154,6 +191,15 @@ class CollectionEditActivity : SentinelActivity() {
                             text = "Public key already exists in this collection",
                             duration = Snackbar.LENGTH_LONG
                         )
+                        // #243: this early return used to leave the VM's key
+                        // list unset - the screen rendered empty, a straight
+                        // save was a silent no-op, and adding any key then
+                        // saving REPLACED the collection's existing keys
+                        // (repository.update published the scratch list).
+                        // Load the existing keys like the no-key branch
+                        // below, so the list stays on screen and a save
+                        // keeps every existing key.
+                        viewModel.setPubKeys(model.pubs)
                         return
                     }
                     if (intent.extras!!.containsKey("editIndex")) {
@@ -161,7 +207,9 @@ class CollectionEditActivity : SentinelActivity() {
                         isEditNewPub = true
                         newPubEdit = newPubKey!!
                     }
-                    viewModel.setPubKeys(model.pubs.apply { add(newPubKey!!) })
+                    // #93: copy BEFORE the add - the old handoff mutated the
+                    // findById-live list in place on the way into the VM.
+                    viewModel.setPubKeys(ArrayList(model.pubs).apply { add(newPubKey!!) })
                     importWalletIfSegwit(newPubKey)
                 } else {
                     viewModel.setPubKeys(model.pubs)
@@ -175,12 +223,17 @@ class CollectionEditActivity : SentinelActivity() {
             collectionModel.balance = 0
             collectionModel.collectionLabel = binding.collectionEdiText.text.toString()
             viewModel.setCollection(collectionModel)
-            if (intent.extras!!.containsKey("pubKey")) {
-                val newPubKey = intent.extras!!.getParcelable<PubKeyModel>("pubKey")
-                edit(newPubKey!!, 0)
-                needCollectionRefresh = true
-                viewModel.setPubKeys(arrayListOf(newPubKey!!))
-                importWalletIfSegwit(newPubKey)
+            if (intent.extras!!.containsKey(EXTRA_PUBKEY_TOKEN)) {
+                // #484: token handoff - see the collection branch above. A
+                // spent or missing token leaves the VM empty, same as the
+                // no-extra baseline.
+                val newPubKey = PubKeyRequests.take(intent.extras?.getString(EXTRA_PUBKEY_TOKEN))?.pubKeyModel
+                if (newPubKey != null) {
+                    edit(newPubKey, 0)
+                    needCollectionRefresh = true
+                    viewModel.setPubKeys(arrayListOf(newPubKey))
+                    importWalletIfSegwit(newPubKey)
+                }
             }
         }
 
@@ -190,34 +243,75 @@ class CollectionEditActivity : SentinelActivity() {
         val apiService: ApiService by inject(ApiService::class.java)
 
         if (newPubKey != null) {
+            viewModel.recordImportRequest()
             if (newPubKey.type == AddressTypes.ADDRESS) {
                 apiScope.launch {
-                    apiService.importAddress(newPubKey.pubKey)
+                    try {
+                        apiService.importAddress(newPubKey.pubKey)
+                    } catch (e: ApiService.ApiNotConfigured) {
+                        notifyEndpointLost()
+                    }
                 }
             }
             else if (newPubKey.type == AddressTypes.BIP84 || newPubKey.type == AddressTypes.BIP49) {
                 apiScope.launch {
-                    apiService.importXpub(newPubKey.pubKey, newPubKey.type!!.name)
+                    try {
+                        apiService.importXpub(newPubKey.pubKey, newPubKey.type!!.name)
+                    } catch (e: ApiService.ApiNotConfigured) {
+                        notifyEndpointLost()
+                    }
                 }
             }
             else {
                 apiScope.launch {
-                    apiService.importXpub(newPubKey.pubKey, "44")
+                    try {
+                        apiService.importXpub(newPubKey.pubKey, "44")
+                    } catch (e: ApiService.ApiNotConfigured) {
+                        notifyEndpointLost()
+                    }
                 }
             }
         }
     }
 
-    override fun onBackPressed() {
-        if (binding.collectionEdiText.text.isNullOrEmpty() || binding.collectionEdiText.text.isBlank()) {
-            this@CollectionEditActivity.showFloatingSnackBar(
-                binding.collectionEdiText.parent as ViewGroup,
-                text = "Please enter collection label",
-                duration = Snackbar.LENGTH_SHORT
+    /**
+     * #125: the three launches above run on apiScope, which has no
+     * CoroutineExceptionHandler (Scopes.kt:12), and ApiNotConfigured extends Throwable
+     * (:364), so catch(Exception) could never intercept it - adding an xpub on an
+     * unpaired install killed the process. Degrade to a Snackbar on Main, the channel
+     * this screen already uses (:152, :216).
+     */
+    private suspend fun notifyEndpointLost() {
+        Timber.e("Xpub import aborted: no API endpoint configured")
+        withContext(Dispatchers.Main) {
+            showFloatingSnackBar(
+                binding.collectionDetailsRootLayout,
+                text = "No API endpoint configured - pairing is required to import",
+                duration = Snackbar.LENGTH_LONG
             )
-            return
         }
-        super.onBackPressed()
+    }
+
+    /**
+     * The name field keeps focus after an edit, so the first Save tap is
+     * also the tap that dismisses the keyboard. Clearing focus here, on
+     * the same DOWN, lets that gesture reach the toolbar action. The
+     * activity's adjustNothing mode keeps the hide from resizing the
+     * window and cancelling the click.
+     */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.action == MotionEvent.ACTION_DOWN) {
+            val focused = currentFocus
+            if (focused is EditText) {
+                val rect = Rect()
+                focused.getGlobalVisibleRect(rect)
+                if (!rect.contains(ev.rawX.toInt(), ev.rawY.toInt())) {
+                    focused.clearFocus()
+                    AndroidUtil.hideKeyboard(this)
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun setUpPubKeyList() {
@@ -234,7 +328,7 @@ class CollectionEditActivity : SentinelActivity() {
             override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
 
                 fun  viewPubKey(pubKeyModel: PubKeyModel, position: Int){
-                    val dialog =  QRBottomSheetDialog(
+                    val dialog =  QRBottomSheetDialog.newInstance(
                         pubKeyModel.pubKey,
                         pubKeyModel.label,
                         pubKeyModel.label,
@@ -293,16 +387,21 @@ class CollectionEditActivity : SentinelActivity() {
                 onConfirm = { confirmed ->
                     if (confirmed) {
                         val collection = viewModel.getCollection().value ?: return@confirm
+                        // #93: index reads the VM's scratch - the screen's
+                        // current state. The live collection's pubs is a
+                        // frozen copy of the last save; an added-but-unsaved
+                        // key would indexOf() to -1 and OOB here.
+                        val pubs = viewModel.getPubKeys().value!!
                         apiScope.launch(context = Dispatchers.IO) {
                             transactionsRepository.removeTxsRelatedToPubKey(
-                                collection.pubs[collection.pubs.indexOf(pubKeyModel)],
+                                pubs[pubs.indexOf(pubKeyModel)],
                                 collection.id
                             )
                             needCollectionRefresh = true
                             withContext(Dispatchers.Main) {
                                 setResult(Activity.RESULT_OK)
                             }
-                            viewModel.removePubKey(collection.pubs.indexOf(pubKeyModel))
+                            viewModel.removePubKey(pubs.indexOf(pubKeyModel))
                             pubKeyAdapter.update(viewModel.getPubKeys().value!!)
                             //TODO: find a better way to refresh the pubkey list
                             binding.pubKeyRecyclerView.post {
@@ -311,45 +410,29 @@ class CollectionEditActivity : SentinelActivity() {
                         }
                         try {
                         } catch (e: Exception) {
-                            e.printStackTrace()
+                            Timber.e("collection-edit %s", e.javaClass.simpleName)
                         }
                     }
                 }
             )
         }
 
-        val items =
-            if (viewModel.getCollection().value!!.isImportFromWallet)
-                arrayListOf("View Master Fingerprint","Delete")
-            else
-                arrayListOf("Edit","View Master Fingerprint","Delete")
         pubKeyAdapter.setOnEditClickListener { i, pubKeyModel ->
+            // Label -> action, so adding an entry can't shift the index mapping.
+            val options = buildList<Pair<String, () -> Unit>> {
+                if (!viewModel.getCollection().value!!.isImportFromWallet)
+                    add("Edit" to { edit(pubKeyModel, i) })
+                add("View Master Fingerprint" to { editFingerprint(pubKeyModel, i) })
+                add(getString(R.string.rescan_xpub_title) to { confirmRescan(pubKeyModel) })
+                add("Delete" to { delete(i, pubKeyModel) })
+            }
             MaterialAlertDialogBuilder(this)
                 .setItems(
-                    items.toTypedArray()
+                    options.map { it.first }.toTypedArray()
                 ) { _, which ->
-                    when (which) {
-                        0 -> {
-                            if (!viewModel.getCollection().value!!.isImportFromWallet)
-                                edit(pubKeyModel, i)
-                            else
-                                editFingerprint(pubKeyModel, i)
-                        }
-                        1 -> {
-                            if (!viewModel.getCollection().value!!.isImportFromWallet)
-                                editFingerprint(pubKeyModel, i)
-                            else
-                                delete(i, pubKeyModel)
-                        }
-                        2 -> {
-                            if (!viewModel.getCollection().value!!.isImportFromWallet)
-                                delete(i, pubKeyModel)
-                        }
-                    }
+                    options[which].second()
                 }
                 .setTitle(getString(R.string.options))
-                .setOnDismissListener {
-                }
                 .show()
         }
 
@@ -387,9 +470,28 @@ class CollectionEditActivity : SentinelActivity() {
             isCancelable = true,
             maxLen = 8,
             labelEditText = "Fingerprint",
-            value = if (pubKeyModel.fingerPrint == null) "" else pubKeyModel.fingerPrint!!,
+            value = pubKeyModel.fingerPrint.orEmpty(),
             buttonLabel = "Save",
-            isEditable = !viewModel.getCollection().value?.isImportFromWallet!!
+            isEditable = viewModel.getCollection().value?.isImportFromWallet != true,
+            helperWhenBlank = if (viewModel.getCollection().value?.isImportFromWallet != true) {
+                getString(R.string.pubkey_fingerprint_missing_hint)
+            } else {
+                null
+            },
+        )
+    }
+
+    /**
+     * "Rescan Xpub" for a single public key. The heavy lifting - privacy
+     * warning, progress, and the refresh afterwards - lives in
+     * [PubKeyRescanner] so every entry point behaves identically.
+     */
+    private fun confirmRescan(pubKeyModel: PubKeyModel) {
+        val collectionId = viewModel.getCollection().value?.id
+        PubKeyRescanner.confirmAndRescan(
+            this,
+            listOf(pubKeyModel),
+            listOfNotNull(collectionId)
         )
     }
 
@@ -434,16 +536,7 @@ class CollectionEditActivity : SentinelActivity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item.itemId == R.id.saveCollectionMenuItem || item.itemId == android.R.id.home) {
-            if (binding.collectionEdiText.text.isNullOrEmpty() || binding.collectionEdiText.text.isBlank()) {
-                this@CollectionEditActivity.showFloatingSnackBar(
-                    binding.collectionEdiText.parent as ViewGroup,
-                    text = "Please enter collection label",
-                    duration = Snackbar.LENGTH_SHORT
-                )
-            } else {
-                viewModel.save()
-                this.finish()
-            }
+            commitDraftAndClose()
         }
         else if (item.itemId == R.id.deleteCollection) {
             deleteCollection()
@@ -451,6 +544,53 @@ class CollectionEditActivity : SentinelActivity() {
         else
             return super.onOptionsItemSelected(item)
         return true
+    }
+
+    /**
+     * One Save writes the draft name onto the live collection, persists
+     * it, and leaves. Back never reaches this, so an unconfirmed name
+     * stays in the field and is dropped with the screen. A blank name
+     * is rejected and the screen stays, and Save can be tried again.
+     * A second tap after a valid Save does not persist again.
+     * RESULT_OK and finish happen only after an add or an update. If the
+     * collection or the key list is not ready, or the write throws, the
+     * screen stays open and the latch is released.
+     */
+    private fun commitDraftAndClose() {
+        val draft = binding.collectionEdiText.text?.toString()?.trim().orEmpty()
+        if (draft.isEmpty()) {
+            this@CollectionEditActivity.showFloatingSnackBar(
+                binding.collectionEdiText.parent as ViewGroup,
+                text = "Please enter collection label",
+                duration = Snackbar.LENGTH_SHORT
+            )
+            return
+        }
+        if (saveInFlight) return
+        saveInFlight = true
+        try {
+            AndroidUtil.hideKeyboard(this)
+            if (!viewModel.save(draft)) {
+                saveInFlight = false
+                return
+            }
+            val collection = viewModel.getCollection().value
+            setResult(Activity.RESULT_OK, Intent().apply {
+                val id = collection?.id.orEmpty()
+                if (id.isNotEmpty()) putExtra("collection", id)
+            })
+            finish()
+        } catch (failure: Throwable) {
+            saveInFlight = false
+            throw failure
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        if (::binding.isInitialized) {
+            viewModel.rememberNameDraft(binding.collectionEdiText.text?.toString().orEmpty())
+        }
+        super.onSaveInstanceState(outState)
     }
 
     private fun deleteCollection() {
@@ -477,11 +617,15 @@ class CollectionEditActivity : SentinelActivity() {
                                         this@CollectionEditActivity,
                                         HomeActivity::class.java
                                     ).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                                        addFlags(
+                                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                        )
                                     })
                                     finish()
                                 } else {
-                                    it.printStackTrace()
+                                    Timber.e("collection-delete %s", it.javaClass.simpleName)
                                 }
                             }
                         }
@@ -495,5 +639,11 @@ class CollectionEditActivity : SentinelActivity() {
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.collection_details_menu, menu)
         return super.onCreateOptionsMenu(menu)
+    }
+
+    companion object {
+        /** #484: the only pub-key extra this screen reads - an opaque token. */
+        const val EXTRA_PUBKEY_TOKEN =
+            "com.samourai.sentinel.ui.collectionEdit.CollectionEditActivity.PUBKEY_REQUEST"
     }
 }

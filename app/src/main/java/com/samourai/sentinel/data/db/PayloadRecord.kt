@@ -9,6 +9,9 @@ import com.samourai.wallet.crypto.AESUtil
 import com.samourai.wallet.util.CharSequenceX
 import timber.log.Timber
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * Raised when an existing payload file could not be decrypted or parsed.
@@ -27,12 +30,44 @@ class PayloadReadException(message: String, cause: Throwable? = null) : Exceptio
  */
 class PayloadRecord(private val location: String, val name: String) {
 
+    companion object {
+        /**
+         * Per-path write locks. Multiple repositories can hold different
+         * PayloadRecord instances pointing at the same file, so the lock
+         * must key on the file, never on the instance.
+         */
+        private val fileLocks = ConcurrentHashMap<String, ReentrantLock>()
+
+        private fun lockFor(target: File): ReentrantLock =
+            fileLocks.computeIfAbsent(target.absolutePath) { ReentrantLock() }
+    }
+
     val file = File("${this.location}${File.separatorChar}$name")
 
     /** Rotated copy of the last known-good payload, used for recovery. */
     private val backupFile = File("${this.location}${File.separatorChar}$name.bak")
 
     private val tempFile = File("${this.location}${File.separatorChar}$name.tmp")
+
+    /**
+     * #208: deletes every on-disk copy of this payload - primary, rotated
+     * backup, and any staged temp file. clearDojo previously removed only
+     * the primary, leaving the .bak (which still holds the pairing payload
+     * and its node API key) on disk after a Dojo removal or network switch.
+     *
+     * Holds the same per-path lock writeToFile holds, so a delete cannot
+     * interleave with a concurrent write's rename-over. Returns true when
+     * nothing remains afterward; an absent file counts as gone - deleting
+     * a payload that never existed is a no-op success, not an error.
+     */
+    fun deleteAll(): Boolean {
+        lockFor(file).withLock {
+            file.delete()
+            backupFile.delete()
+            tempFile.delete()
+        }
+        return !file.exists() && !backupFile.exists() && !tempFile.exists()
+    }
 
     inline fun <reified T> write(value: T, replace: Boolean = false) {
         logThreadInfo("Record write")
@@ -143,64 +178,105 @@ class PayloadRecord(private val location: String, val name: String) {
      * truncates in place, so a failure partway through a direct write could
      * leave a truncated or empty payload - which previously presented as
      * "all wallets deleted".
+     *
+     * [keepBackup] copies the current file to `.bak` first. PIN removal
+     * passes false so the previous ciphertext is not left beside the
+     * plaintext file.
      */
-    fun writeToFile(value: String) {
-        val encrypted = encrypt(value)
+    fun writeToFile(value: String, keepBackup: Boolean = true) {
+        // Serialize all writers to the same file. Without this, two
+        // concurrent writers share the fixed-name tmp file: one rename
+        // consumes it and the other's fallback copy then crashes with
+        // NoSuchFileException (seen post-update on fee.payload).
+        lockFor(file).withLock {
+            val encrypted = encrypt(value)
 
-        if (!file.parentFile.exists()) {
-            file.parentFile.mkdirs()
-        }
+            if (!file.parentFile.exists()) {
+                file.parentFile.mkdirs()
+            }
 
-        // Preserve the current good payload before we touch anything.
-        if (file.exists() && file.length() > 0) {
+            // Preserve the current good payload before we touch anything.
+            if (keepBackup && file.exists() && file.length() > 0) {
+                try {
+                    file.copyTo(backupFile, overwrite = true)
+                } catch (e: Exception) {
+                    Timber.e(e, "Could not refresh backup for $name")
+                }
+            }
+
             try {
-                file.copyTo(backupFile, overwrite = true)
+                tempFile.writeText(encrypted)
+
+                // Verify the temp file is readable before we let it replace the original.
+                if (tempFile.readText() != encrypted) {
+                    throw PayloadReadException("Verification of staged write for $name failed")
+                }
+
+                if (!tempFile.renameTo(file)) {
+                    // renameTo can fail across some filesystems; fall back to
+                    // a copy. The tmp file legitimately no longer exists only
+                    // if another (now serialized) writer consumed it.
+                    if (tempFile.exists()) {
+                        tempFile.copyTo(file, overwrite = true)
+                        tempFile.delete()
+                    } else if (!file.exists()) {
+                        throw PayloadReadException(
+                            "Unable to write $name: staging file vanished"
+                        )
+                    }
+                }
+                if (!keepBackup) {
+                    backupFile.delete()
+                }
             } catch (e: Exception) {
-                Timber.e(e, "Could not refresh backup for $name")
-            }
-        }
-
-        try {
-            tempFile.writeText(encrypted)
-
-            // Verify the temp file is readable before we let it replace the original.
-            if (tempFile.readText() != encrypted) {
-                throw PayloadReadException("Verification of staged write for $name failed")
-            }
-
-            if (!tempFile.renameTo(file)) {
-                // renameTo can fail across some filesystems; fall back to a copy.
-                tempFile.copyTo(file, overwrite = true)
                 tempFile.delete()
+                if (e is PayloadReadException) throw e
+                throw PayloadReadException("Unable to write $name", e)
             }
-        } catch (e: Exception) {
-            tempFile.delete()
-            throw PayloadReadException("Unable to write $name", e)
         }
     }
 
     private fun encrypt(value: String): String {
-        val pin = AccessFactory.getInstance(null).pin
-        if (!pin.isNullOrEmpty()) {
-            return AESUtil.encryptSHA256(value, CharSequenceX(pin), AESUtil.DefaultPBKDF2HMACSHA256Iterations)
+        val access = AccessFactory.getInstance(null)
+        val key = access.dataKey
+        if (key != null && key.isNotEmpty()) {
+            return PayloadCipher.encrypt(value, key)
         }
-        // Writing plaintext while a PIN is configured produces a file that can
-        // never be decrypted on the next launch. Fail loudly instead.
-        if (AccessFactory.getInstance(null).isPinProtected) {
+        // A PIN-configured process writes with the data key. The previous
+        // format is still readable, but new bytes are not written that way.
+        if (access.isPinProtected || !access.pin.isNullOrEmpty()) {
             throw PayloadReadException(
-                "Refusing to write $name unencrypted while a PIN is configured"
+                "Refusing to write $name without the data key while a PIN is configured"
             )
         }
         return value
     }
 
     fun decrypt(value: String): String {
-        val pin = AccessFactory.getInstance(null).pin
-
-        if (!pin.isNullOrEmpty()) {
+        val access = AccessFactory.getInstance(null)
+        if (PayloadCipher.isModern(value)) {
+            val key = access.dataKey
+            if (key == null || key.isEmpty()) {
+                throw PayloadReadException(
+                    "Payload $name is encrypted but the data key is not unlocked"
+                )
+            }
+            return PayloadCipher.decrypt(value, key)
+        }
+        if (isLegacyOpenSslPayload(value)) {
+            val pin = access.pin
+            if (pin.isNullOrEmpty()) {
+                throw PayloadReadException(
+                    "Payload $name is encrypted but the PIN is not unlocked"
+                )
+            }
             return AESUtil.decryptSHA256(value, CharSequenceX(pin), AESUtil.DefaultPBKDF2HMACSHA256Iterations)
         }
-
+        if (access.isPinProtected || access.dataKey != null) {
+            throw PayloadReadException(
+                "Refusing to read an unprotected $name while a PIN is configured"
+            )
+        }
         return value
     }
 

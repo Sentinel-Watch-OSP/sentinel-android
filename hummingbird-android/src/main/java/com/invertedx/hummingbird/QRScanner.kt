@@ -24,11 +24,14 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.zxing.Result
 import com.sparrowwallet.hummingbird.ResultType
 import com.sparrowwallet.hummingbird.URDecoder
+import timber.log.Timber
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -47,6 +50,12 @@ class QRScanner : FrameLayout, DefaultLifecycleObserver {
     private var _decodeQrCallback: (result: String) -> Unit = {}
     private var _type = QrDetectType.AUTO
     private val _decoder = URDecoder()
+    // URDecoder is not thread-safe. setScanResult used to launch one
+    // Dispatchers.Default coroutine per decoded frame, so two frames could
+    // be inside receivePart at once. The lock covers the decoder read that
+    // follows receivePart as well: the UI snapshot has to match the part
+    // just applied, and a later frame must not paint older progress over it.
+    private val decoderMutex = Mutex()
     private var _progressIndicator: CircularProgressIndicator? = null
     private var _progressMessage: TextView? = null
     private var _enableURProgress = true
@@ -63,6 +72,9 @@ class QRScanner : FrameLayout, DefaultLifecycleObserver {
     private var isScannerRunning = false
         private set
     private var lifecycleOwner: LifecycleOwner? = null
+    // #71: set when a scan with camera permission starts. A re-bind while
+    // that scan is still running stays in the same QRPerf session.
+    private var perfSessionOpen = false
 
     constructor(context: Context) : super(context) {
         init(null, 0)
@@ -152,6 +164,10 @@ class QRScanner : FrameLayout, DefaultLifecycleObserver {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
             == PackageManager.PERMISSION_GRANTED
         ) {
+            if (!perfSessionOpen) {
+                perfSessionOpen = true
+                QrPerf.onSessionStart()
+            }
             cameraProviderFuture.addListener({
                 cameraProvider = cameraProviderFuture.get()
                 cameraProvider!!.unbindAll()
@@ -182,11 +198,16 @@ class QRScanner : FrameLayout, DefaultLifecycleObserver {
     }
 
     fun stopScanner() {
+        val closingPerfSession = perfSessionOpen
+        perfSessionOpen = false
         isScannerRunning = false
         cameraProvider?.unbindAll()
         camera = null
         preview = null
         cameraProvider = null
+        if (closingPerfSession) {
+            QrPerf.onSessionStop()
+        }
     }
 
     private fun setScanType(type: QrDetectType) {
@@ -202,6 +223,28 @@ class QRScanner : FrameLayout, DefaultLifecycleObserver {
         this.invalidate()
     }
 
+    /**
+     * Same ring and caption the UR path uses, with an exact collected/total
+     * instead of the fountain percent. Callers pass a newly stored part;
+     * a repeat should not call this.
+     */
+    @SuppressLint("SetTextI18n")
+    fun showPartCount(collected: Int, total: Int) {
+        if (total <= 0) return
+        val shown = collected.coerceIn(0, total)
+        _progressIndicator?.visibility = View.VISIBLE
+        _progressIndicator?.max = total
+        _progressIndicator?.setProgressCompat(shown, false)
+        _progressMessage?.visibility = View.VISIBLE
+        _progressMessage?.text = "$shown/$total"
+    }
+
+    /** Hides the part ring after the label scan is started over. */
+    fun clearPartCount() {
+        _progressIndicator?.visibility = View.GONE
+        _progressMessage?.visibility = View.GONE
+    }
+
     fun setQRDecodeListener(callback: (result: String) -> Unit) {
         this._decodeQrCallback = callback
     }
@@ -209,18 +252,13 @@ class QRScanner : FrameLayout, DefaultLifecycleObserver {
     @SuppressLint("SetTextI18n")
     private fun setScanResult(it: Result) {
         val string = it.text
-        _scope.launch(Dispatchers.Main) {
-            if (_type == QrDetectType.QR_ONLY) {
-                _decodeQrCallback.invoke(string)
-            }
-            if (_type == QrDetectType.AUTO) {
-                if (!string.lowercase().startsWith("ur:") && _decoder.expectedPartCount == 0) {
-                    _decodeQrCallback.invoke(string)
-                    return@launch
-                }
-            }
-            return@launch
-        }
+        // #246: ONE dispatch point per decoded frame. This coroutine used to
+        // mirror the arm below: QR_ONLY fired here AND below, and AUTO fired
+        // every plain QR here AND again below through the receivePart
+        // fallthrough - so each decoded frame reached the app listener
+        // twice. The arm below is now the single dispatch: QR_ONLY fires
+        // once on Main; AUTO routes a plain QR through its single
+        // receivePart fallthrough; UR frames keep the decoder machinery.
         _scope.launch {
             try {
                 if (_type == QrDetectType.QR_ONLY) {
@@ -229,49 +267,56 @@ class QRScanner : FrameLayout, DefaultLifecycleObserver {
                     }
                     return@launch
                 }
-                val receivedPart = _decoder.receivePart(string)
-                if (!receivedPart && _decoder.expectedPartCount == 0) {
-                    withContext(Dispatchers.Main){
-                        _decodeQrCallback.invoke(string)
+                decoderMutex.withLock {
+                    val snap = receivePartLocked(string)
+                    if (!snap.receivedPart && snap.expectedPartCount == 0) {
+                        withContext(Dispatchers.Main){
+                            _decodeQrCallback.invoke(string)
+                        }
+                        return@withLock
                     }
-                    return@launch
-                }
-                withContext(Dispatchers.Main) {
-                    if (_enableURProgress) {
-                        _progressIndicator?.visibility = View.VISIBLE
-                        _progressMessage?.visibility = View.VISIBLE
-                        _progressIndicator?.max = 100
-                        _progressIndicator?.setProgressCompat(
-                            (_decoder.estimatedPercentComplete * 100).roundToInt(),
-                            false
-                        )
-                        _progressMessage?.text =
-                            "${(_decoder.estimatedPercentComplete * 100).roundToInt()}%"
-                    } else {
-                        _progressIndicator?.visibility = View.GONE
-                        _progressMessage?.visibility = View.GONE
-                    }
-                    if (_decoder.expectedPartCount != 0) {
-                        _urTransmissionListener.invoke(
-                            _decoder.expectedPartCount,
-                            _decoder.processedPartsCount,
-                            _decoder.estimatedPercentComplete
-                        )
-                    }
-                    if (_decoder.result != null && _decoder.result.type == ResultType.SUCCESS) {
-                        _progressIndicator?.setProgressCompat(
-                            100,
-                            false
-                        )
-                        _progressMessage?.text =
-                            "100%"
-                        val result = kotlin.Result.success(_decoder.result)
-                        _decodeURCallback.invoke(result)
-                        return@withContext
+                    withContext(Dispatchers.Main) {
+                        if (_enableURProgress) {
+                            _progressIndicator?.visibility = View.VISIBLE
+                            _progressMessage?.visibility = View.VISIBLE
+                            _progressIndicator?.max = 100
+                            _progressIndicator?.setProgressCompat(
+                                (snap.estimatedPercentComplete * 100).roundToInt(),
+                                false
+                            )
+                            _progressMessage?.text =
+                                "${(snap.estimatedPercentComplete * 100).roundToInt()}%"
+                        } else {
+                            _progressIndicator?.visibility = View.GONE
+                            _progressMessage?.visibility = View.GONE
+                        }
+                        if (snap.expectedPartCount != 0) {
+                            _urTransmissionListener.invoke(
+                                snap.expectedPartCount,
+                                snap.processedPartsCount,
+                                snap.estimatedPercentComplete
+                            )
+                        }
+                        if (snap.result != null && snap.result.type == ResultType.SUCCESS) {
+                            // Once per session: a finished decoder stays in frame and
+                            // this branch runs again on every later decode.
+                            if (perfSessionOpen) {
+                                QrPerf.onSessionComplete()
+                            }
+                            _progressIndicator?.setProgressCompat(
+                                100,
+                                false
+                            )
+                            _progressMessage?.text =
+                                "100%"
+                            val result = kotlin.Result.success(snap.result)
+                            _decodeURCallback.invoke(result)
+                            return@withContext
+                        }
                     }
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                Timber.e("ur-decode %s", e.javaClass.simpleName)
                 withContext(Dispatchers.Main){
                     _progressIndicator?.setProgressCompat(
                         0,
@@ -287,5 +332,40 @@ class QRScanner : FrameLayout, DefaultLifecycleObserver {
             }
         }
     }
+
+    /**
+     * Caller holds [decoderMutex]. Reads the decoder only here so the
+     * snapshot cannot tear against another frame.
+     */
+    private fun receivePartLocked(string: String): DecoderSnap {
+        val hadResult = _decoder.result != null
+        val processedBefore = _decoder.processedPartsCount
+        val receivedPart = _decoder.receivePart(string)
+        QrPerf.noteUrOutcome(
+            classifyUrPartOutcome(
+                text = string,
+                received = receivedPart,
+                processedBefore = processedBefore,
+                processedAfter = _decoder.processedPartsCount,
+                hadResultBefore = hadResult,
+                hasResultAfter = _decoder.result != null
+            )
+        )
+        return DecoderSnap(
+            receivedPart = receivedPart,
+            expectedPartCount = _decoder.expectedPartCount,
+            processedPartsCount = _decoder.processedPartsCount,
+            estimatedPercentComplete = _decoder.estimatedPercentComplete,
+            result = _decoder.result
+        )
+    }
+
+    private data class DecoderSnap(
+        val receivedPart: Boolean,
+        val expectedPartCount: Int,
+        val processedPartsCount: Int,
+        val estimatedPercentComplete: Double,
+        val result: URDecoder.Result?
+    )
 
 }

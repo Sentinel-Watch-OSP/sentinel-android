@@ -4,6 +4,7 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import com.samourai.sentinel.api.ApiService
 import com.samourai.sentinel.data.db.SentinelCollectionStore
+import com.samourai.sentinel.helpers.SafeJson
 import com.samourai.sentinel.helpers.toJSON
 import com.samourai.sentinel.send.SuggestedFee
 import com.samourai.sentinel.util.dataBaseScope
@@ -35,7 +36,28 @@ class FeeRepository : FeeUtil() {
         const val FEE_NORMAL = 1
         const val FEE_PRIORITY = 2
         const val FEE_CUSTOM = 3
+
+        /**
+         * #77: the time of a live fetch, stored inside the cached fee
+         * payload so the age survives a restart. parse() reads only the
+         * tier keys, so the extra key is invisible to it otherwise.
+         */
+        const val KEY_FETCHED_AT = "sentinelFetchedAt"
     }
+
+    /** #77: true once tiers were accepted, live or from the cache. */
+    @Volatile
+    var estimatesLoaded: Boolean = false
+        private set
+
+    /** #77: when the server last answered with tiers, if known. */
+    @Volatile
+    var fetchedAtMs: Long? = null
+        private set
+
+    /** #77 option 4: how current the estimates are. */
+    fun freshness(nowMs: Long = System.currentTimeMillis()): FeeFreshness =
+        FeeFreshness.of(estimatesLoaded, fetchedAtMs, nowMs)
 
     init {
         init()
@@ -54,18 +76,39 @@ class FeeRepository : FeeUtil() {
         try {
             val response = apiService.getFees()
             if (response.isSuccessful) {
-                val json = JSONObject(response.body?.string())
+                val json = SafeJson.parseObject(response.body?.string()!!)
+                // #77: stamp the live answer; saveState persists it with the tiers.
+                json.put(KEY_FETCHED_AT, System.currentTimeMillis())
                 parse(json)
             }
-        } catch (Ex: Exception) {
-            throw Exception(Ex.message)
+        } catch (e: ApiService.ApiNotConfigured) {
+            // Not-configured is a state, not an error: keep the fees
+            // hydrated by init() from the local store. ApiNotConfigured
+            // extends Throwable, not Exception — an `catch (Exception)`
+            // here let it escape and kill the sync round's coroutine
+            // (#73).
+        } catch (e: Exception) {
+            throw Exception(e.message)
         }
     }
 
     public fun parse(jsonObject: JSONObject) {
+        // #77: a payload older than the estimates already held - above all
+        // the cache that init() reads asynchronously, landing after a live
+        // fetch - must not replace them.
+        val incomingFetchedAt = jsonObject.optLong(KEY_FETCHED_AT, 0L).takeIf { it > 0L }
+        val heldFetchedAt = fetchedAtMs
+        if (heldFetchedAt != null && (incomingFetchedAt == null || incomingFetchedAt < heldFetchedAt)) {
+            Timber.i("parse: ignored fee payload older than the estimates held")
+            return
+        }
         val feeParsed: ArrayList<SuggestedFee> = arrayListOf();
+        var fee2: Long? = null
+        var fee6: Long? = null
+        var fee24: Long? = null
         if (jsonObject.has("2")) {
             val fee: Long = jsonObject.getInt("2").toLong()
+            fee2 = fee
             val suggestedFee = SuggestedFee()
             suggestedFee.defaultPerKB = BigInteger.valueOf(fee * 1000L)
             suggestedFee.isStressed = false
@@ -76,6 +119,7 @@ class FeeRepository : FeeUtil() {
 
         if (jsonObject.has("6")) {
             val fee: Long = jsonObject.getInt("6").toLong()
+            fee6 = fee
             val suggestedFee = SuggestedFee()
             suggestedFee.defaultPerKB = BigInteger.valueOf(fee * 1000L)
             suggestedFee.isStressed = false
@@ -86,6 +130,7 @@ class FeeRepository : FeeUtil() {
 
         if (jsonObject.has("24")) {
             val fee: Long = jsonObject.getInt("24").toLong()
+            fee24 = fee
             val suggestedFee = SuggestedFee()
             suggestedFee.defaultPerKB = BigInteger.valueOf(fee * 1000L)
             suggestedFee.isStressed = false
@@ -93,8 +138,19 @@ class FeeRepository : FeeUtil() {
             suggestedFee.blockDelay = 24
             feeParsed.add(suggestedFee)
         }
+        if (!feeTiersAreMonotonic(fee2, fee6, fee24)) {
+            // #348: a non-monotonic triple is a broken oracle, not fee
+            // data. Keep whatever tiers are already cached; junk never
+            // reaches the store, the slider or the fee estimator.
+            Timber.w("parse: rejected non-monotonic fee tiers (2=$fee2, 6=$fee6, 24=$fee24)")
+            return
+        }
         this.fees.postValue(feeParsed)
         setFees(feeParsed)
+        if (feeParsed.isNotEmpty()) {
+            estimatesLoaded = true
+            fetchedAtMs = incomingFetchedAt
+        }
         saveState(jsonObject)
     }
 
@@ -163,9 +219,15 @@ class FeeRepository : FeeUtil() {
     }
 
     private fun saveState(json: JSONObject) {
-         Timber.i("saveState: $json")
+        Timber.i("saveState: $json")
         dataBaseScope.launch(Dispatchers.IO) {
-            sentinelCollectionStore.getFee().write(json)
+            try {
+                sentinelCollectionStore.getFee().write(json)
+            } catch (e: Exception) {
+                // The fee payload is a cache; failing to persist it must
+                // never take the app down with it.
+                Timber.e(e, "Could not persist fee payload")
+            }
         }
     }
 
@@ -224,4 +286,38 @@ class FeeRepository : FeeUtil() {
     public fun setSuggested(fee: SuggestedFee) {
         suggestedFee = fee
     }
+}
+
+/**
+ * #305 / #306. sat/vB.
+ *
+ * Adjacent tiers that collapsed (Low==Med, or Med==High, but not all
+ * three) take Normal as the Low/High average. Three distinct tiers
+ * keep the server Normal. The all-equal 0.85/1.15 spread is the
+ * caller's other branch and must not be passed in as if it were this
+ * case.
+ *
+ * Callers store the returned value times 1000 as per-KB. The pre-fix
+ * branches stored High, so a user who picked Normal paid the High rate
+ * whenever the tiers were not identical.
+ */
+fun collapsedNormalPerVb(low: Long, med: Long, high: Long): Long =
+    if (low == med || med == high) (low + high) / 2L else med
+
+/**
+ * #348. sat/vB. Tiers arrive keyed by block-delay ("2", "6", "24")
+ * and setFees() stores them positionally as high/normal/low, so a
+ * payload is only sane when the fee falls as the delay grows:
+ * fee("2") >= fee("6") >= fee("24"). The broken-oracle payload
+ * {"2":1,"6":21,"24":588077} put Normal above the High-derived slider
+ * ceiling and killed the send page at first layout
+ * (BaseSlider.validateValues). The outer pair matters too: with only
+ * "2" and "24" present, setFees() maps them straight to high/low.
+ * Absent keys impose no constraint.
+ */
+fun feeTiersAreMonotonic(fee2: Long?, fee6: Long?, fee24: Long?): Boolean {
+    if (fee2 != null && fee6 != null && fee2 < fee6) return false
+    if (fee6 != null && fee24 != null && fee6 < fee24) return false
+    if (fee2 != null && fee24 != null && fee2 < fee24) return false
+    return true
 }

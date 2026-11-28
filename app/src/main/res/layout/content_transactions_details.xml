@@ -130,7 +130,77 @@
                     android:layout_marginTop="1dp"
                     android:background="@color/md_grey_800" />
 
+                                <LinearLayout
+                    android:id="@+id/txDetailsLabelRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:padding="@dimen/spacing_middle">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="start"
+                            android:layout_weight="1"
+                            android:text="Label" />
+
+                        <TextView
+                            android:id="@+id/txDetailsLabel"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="end"
+                            android:layout_weight="1"
+                            android:background="?attr/selectableItemBackground"
+                            android:gravity="end"
+                            android:paddingTop="6dp"
+                            android:textColor="@color/text_secondary"
+                            tools:text="postmix" />
+
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_margin="@dimen/spacing_middle"
+                        android:layout_marginTop="1dp"
+                        android:background="@color/md_grey_800" />
+
+                </LinearLayout>
+
                 <LinearLayout
+                    android:id="@+id/txDetailsUtxoLabelsRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="@dimen/spacing_middle"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Output labels" />
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/txDetailsUtxoLabelsChips"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        app:chipSpacingHorizontal="4dp" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="@dimen/spacing_middle"
+                        android:background="@color/md_grey_800" />
+
+                </LinearLayout>
+
+<LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
@@ -241,7 +311,7 @@
                         android:layout_height="wrap_content"
                         android:layout_gravity="start"
                         android:layout_weight="1"
-                        android:text="Confirmation" />
+                        android:text="Confirmations" />
 
                     <TextView
                         android:id="@+id/txDetailsConfirmation"
@@ -399,6 +469,62 @@
                     android:layout_marginTop="1dp"
                     android:background="@color/md_grey_800" />
 
+                <LinearLayout
+                    android:id="@+id/txDetailsEntropyRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp">
+
+                    <LinearLayout
+                        android:id="@+id/txDetailsEntropyInfo"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="start"
+                            android:layout_weight="1"
+                            android:text="Privacy" />
+
+                        <com.samourai.sentinel.widgets.EntropyBar
+                            android:id="@+id/txDetailsEntropyBar"
+                            android:layout_width="48dp"
+                            android:layout_height="12dp"
+                            android:layout_gravity="center_vertical|end"
+                            android:layout_marginEnd="8dp" />
+
+                        <TextView
+                            android:id="@+id/txDetailsEntropy"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="end"
+                            android:gravity="end"
+                            android:textColor="@color/text_secondary"
+                            tools:text="10.55 bits · 1496 interpretations" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/txDetailsAnalyzeExternally"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:text="@string/explorer_analyze_action"
+                        android:textColor="#6eb8c5" />
+
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_margin="@dimen/spacing_middle"
+                    android:layout_marginTop="1dp"
+                    android:background="@color/md_grey_800" />
+
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/txDetailsOpenInExplorerBtn2"
                     style="@style/Widget.MaterialComponents.Button.OutlinedButton"
@@ -407,7 +533,7 @@
                     android:layout_margin="@dimen/spacing_middle"
                     android:layout_marginTop="@dimen/spacing_middle"
                     android:layout_marginBottom="@dimen/spacing_large"
-                    android:text="Open in explorer"
+                    android:text="@string/explorer_open"
                     android:textColor="@color/md_grey_600"
                     app:icon="@drawable/ic_explore_black_24dp"
                     app:iconTint="@color/md_grey_600"

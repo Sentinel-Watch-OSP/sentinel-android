@@ -17,16 +17,16 @@ repositories {
 }
 
 dependencies {
-    api 'org.apache.commons:commons-lang3:3.17.0'
+    api 'org.apache.commons:commons-lang3:3.22.0'
     api "commons-codec:commons-codec:1.17.1"
-    api "org.json:json:20240205"
+    api "org.json:json:20260814"
     api project(':bitcoinj')
     api project(':xmanager-protocol')
     api "com.auth0:java-jwt:3.18.2"
-    api "com.fasterxml.jackson.core:jackson-databind:2.13.5"
-    api "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.13.5"
+    api "com.fasterxml.jackson.core:jackson-databind:2.23.0"
+    api "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.23.0"
     api "io.reactivex.rxjava2:rxjava:2.2.15"
-    api "org.jetbrains.kotlin:kotlin-stdlib-jdk8:$kotlin_version"
+    api "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.10"
     testImplementation "org.junit.jupiter:junit-jupiter:5.8.2"
     testImplementation "ch.qos.logback:logback-classic:1.2.13"
     testImplementation "org.jetbrains.kotlin:kotlin-test:1.3.41"
@@ -45,7 +45,7 @@ java {
     withSourcesJar()
 }
 
-tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+compileKotlin {
     kotlinOptions {
         jvmTarget = "1.8"
     }
@@ -70,3 +70,7 @@ publishing {
 }
 
 java.targetCompatibility = JavaVersion.VERSION_1_8
+
+test {
+    useJUnitPlatform()
+}

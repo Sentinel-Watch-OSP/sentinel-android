@@ -1,62 +1,110 @@
 package com.samourai.sentinel.ui.webview
 
-import com.samourai.sentinel.core.SentinelState
-import com.samourai.sentinel.tor.EnumTorState
-import com.samourai.sentinel.tor.SentinelTorManager
+import com.samourai.sentinel.data.txfacts.TxFactsResolver
 import com.samourai.sentinel.ui.utils.PrefsUtil
-import com.samourai.sentinel.util.MonetaryUtil
-import org.koin.java.KoinJavaComponent
 import org.koin.java.KoinJavaComponent.inject
 
 /**
- * sentinel-android
- *
- * @author Sarath
+ * The explorer every in-app lookup goes through. Reads the pairing
+ * and the saved choice, migrates a legacy selection on the way, and
+ * delegates the decision to [ExplorerBinding].
  */
-
 class ExplorerRepository {
 
-    private val TX_KEY = ":TXID:"
+    private val prefsUtil: PrefsUtil by inject(PrefsUtil::class.java)
 
-    data class Explorer(val url: String, val name: String, val testnet: Boolean = false, val tor: Boolean = false)
+    /**
+     * Last health check for the bound explorer. Lives here, not on
+     * the Network screen, so leaving and coming back paints the same
+     * result instead of flashing amber. Not stored in prefs: a new
+     * process checks again.
+     */
+    @Volatile
+    private var probeRecord: ExplorerProbeMemory.Record? = null
 
-    private val prefsUtil: PrefsUtil by inject(PrefsUtil::class.java);
+    fun rememberedProbe(): ExplorerProbeMemory.Record? = probeRecord
 
-    private val Explorers: ArrayList<Explorer> = arrayListOf(
-        //Explorer("https://m.oxt.me/transaction/${TX_KEY}", name = "oxt.me"),
-        //Explorer("http://oxtmblv4v7q5rotqtbbmtbcc5aa5vehr72eiebyamclfo3rco5zm3did.onion/transaction/${TX_KEY}", name = "oxt.me", tor = true),
-        //Explorer("https://blockstream.info/tx/${TX_KEY}", name = "blockstream.info"),
-        Explorer("explorerzydxu5ecjrkwceayqybizmpjjznk5izmitf2modhcusuqlid.onion/tx/${TX_KEY}", name = "Blockstream", tor = true),
-        Explorer("https://blockstream.info/testnet/tx/${TX_KEY}", name = "Blockstream",testnet = true),
+    fun rememberProbe(
+        key: String,
+        outcome: ExplorerProbeOutcome,
+        atMillis: Long,
+        socksGeneration: Int,
+        socksEndpoint: String,
+    ) {
+        if (outcome == ExplorerProbeOutcome.PENDING || key.isBlank()) return
+        probeRecord = ExplorerProbeMemory.Record(
+            key,
+            outcome,
+            atMillis,
+            socksGeneration,
+            socksEndpoint,
+        )
+    }
 
-        Explorer("https://blockchair.com/bitcoin/testnet/transaction/${TX_KEY}", name = "Blockchair",testnet = true),
-        Explorer("http://blkchairbknpn73cfjhevhla7rkp4ed5gg2knctvv7it4lioy22defid.onion/bitcoin/transaction/${TX_KEY}", "Blockchair", tor = true)
+    /** Drops a result from a Tor session that is no longer the live one. */
+    fun forgetProbe() {
+        probeRecord = null
+    }
+
+    fun facts(): ExplorerBinding.ExplorerFacts = ExplorerBinding.ExplorerFacts(
+        savedSelection = prefsUtil.selectedExplorer,
+        customUrl = prefsUtil.customExplorerUrl,
+        publishedUrl = prefsUtil.dojoExplorerUrl,
+        appIsTestnet = prefsUtil.testnet == true,
+        dojoDeclaredNetwork = prefsUtil.dojoDisplayNetwork,
+        dojoApiUrl = prefsUtil.apiEndPoint,
     )
 
-    fun getExplorer(txId: String): String {
-        return if (SentinelState.isTestNet()) {
-            val selection = prefsUtil.selectedExplorer
-            makeUrl(Explorers.first { it.testnet.and(it.name == selection) }, txId)
-        } else {
-            val selection = prefsUtil.selectedExplorer
-            val explorer =
-                if (SentinelTorManager.getTorState().state == EnumTorState.ON)
-                    Explorers.first { it.tor.and(it.name == selection) }
-                else
-                    Explorers.first { it.name == selection }
-            makeUrl(explorer, txId)
+    /** Rewrites a legacy saved choice, then resolves it. */
+    fun resolution(): ExplorerBinding.ExplorerResolution {
+        val current = facts()
+        val migrated = ExplorerBinding.migratedSelection(current.savedSelection, current.customUrl)
+        if (migrated != current.savedSelection) {
+            prefsUtil.selectedExplorer = migrated
         }
+        return ExplorerBinding.resolve(facts())
     }
 
-    private fun makeUrl(explorer: Explorer, txId: String): String {
-        return explorer.url.replace(TX_KEY, txId)
+    fun pageUrl(page: ExplorerBinding.ExplorerPage, id: String): String? =
+        ExplorerBinding.pageUrl(resolution(), page, id)
+
+    fun advisoryDismissals(): Map<String, ExplorerOptions.Privacy> =
+        ExplorerOptions.decodeDismissals(prefsUtil.explorerAdvisoryDismissed)
+
+    fun rememberAdvisory(key: String, privacy: ExplorerOptions.Privacy) {
+        if (key.isBlank()) return
+        val next = advisoryDismissals().toMutableMap()
+        next[key] = privacy
+        prefsUtil.explorerAdvisoryDismissed = ExplorerOptions.encodeDismissals(next)
     }
 
-    fun getExplorers(): ArrayList<String> {
-        return ArrayList<String>().apply {
-            this.addAll(Explorers.filter {
-                it.tor
-            }.map { it.name }.toTypedArray())
-        }
+    fun advisorySuppressed(key: String, decision: ExplorerLoadDecision): Boolean =
+        !ExplorerOptions.shouldShowAdvisory(
+            advisoryDismissals()[key],
+            ExplorerOptions.privacyOf(decision),
+        )
+
+    /**
+     * Label for the paired row in Settings. The truncated published
+     * URL when that explorer would actually be used; null when the
+     * row should say there is no paired explorer.
+     */
+    fun pairedChoiceLabel(): String? {
+        val paired = ExplorerBinding.resolve(facts().copy(savedSelection = ExplorerBinding.CHOICE_PAIRED))
+        val bound = paired as? ExplorerBinding.ExplorerResolution.Bound ?: return null
+        if (bound.kind != ExplorerBinding.ExplorerKind.PAIRED) return null
+        return ExplorerBinding.truncateExplorerLabel(bound.displayUrl)
+    }
+
+    companion object {
+        const val CUSTOM_EXPLORER_NAME = ExplorerBinding.CHOICE_CUSTOM
+        const val TXID_PLACEHOLDER = ExplorerBinding.TXID_PLACEHOLDER
+
+        /** External analysis site. Its page fetches from the public explorer. */
+        const val AM_I_EXPOSED_NAME = "am-i.exposed"
+        const val AM_I_EXPOSED_TX_PREFIX = "https://$AM_I_EXPOSED_NAME/#?tx="
+
+        /** Visible name of the explicit third-party explorer choice. */
+        const val MEMPOOL_CHOICE = TxFactsResolver.MEMPOOL_DISPLAY_NAME
     }
 }

@@ -39,6 +39,20 @@
                 android:textSize="24sp"
                 tools:text="30.0332 BTC" />
 
+            <!-- #301: frozen (do-not-spend) caption. Hidden while no coin is
+                 marked, and hidden in street/masked modes - the fragment's
+                 renderFrozenCaption renders and toggles it. -->
+            <TextView
+                android:id="@+id/collectionFrozenTxt"
+                style="@style/TextAppearance.AppCompat.Caption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:gravity="center|center_horizontal"
+                android:textSize="12sp"
+                android:visibility="gone"
+                tools:text="0.01234567 BTC frozen (do not spend)" />
+
             <TextView
                 android:id="@+id/collectionBalanceFiat"
                 style="@style/TextAppearance.AppCompat.Caption"
@@ -76,7 +90,7 @@
     <androidx.viewpager2.widget.ViewPager2
         android:id="@+id/txViewPager"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         app:layout_behavior="@string/appbar_scrolling_view_behavior">
 
     </androidx.viewpager2.widget.ViewPager2>

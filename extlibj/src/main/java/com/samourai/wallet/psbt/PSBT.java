@@ -6,11 +6,11 @@ import com.samourai.wallet.util.Z85;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.bitcoinj.core.*;
-import org.bitcoinj.params.TestNet3Params;
 import org.bouncycastle.util.encoders.Base64;
 import org.bouncycastle.util.encoders.Hex;
 
 import java.io.*;
+import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -59,6 +59,12 @@ public class PSBT {
 
     private static final int HARDENED = 0x80000000;
 
+    /**
+     * Inflated PSBT text. Matches the broadcast text envelope: a gzip
+     * wrapper must not yield a larger payload than a direct paste.
+     */
+    static final int MAX_TEXT_CHARS = 1_000_000;
+
     private static final int STATE_START = 0;
     private static final int STATE_GLOBALS = 1;
     private static final int STATE_INPUTS = 2;
@@ -98,19 +104,7 @@ public class PSBT {
 
         String strPSBT = null;
         if(psbt.length > 2 && psbt[0] == (byte)0x1f && psbt[1] == (byte)0x8b)   {
-            ByteArrayInputStream bis = new ByteArrayInputStream(psbt);
-            GZIPInputStream gis = new GZIPInputStream(bis);
-            BufferedReader br = new BufferedReader(new InputStreamReader(gis, "UTF-8"));
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while((line = br.readLine()) != null) {
-                sb.append(line);
-            }
-            br.close();
-            gis.close();
-            bis.close();
-
-            strPSBT = sb.toString();
+            strPSBT = inflatePsbtText(psbt);
         }
         else   {
             strPSBT = Hex.toHexString(psbt);
@@ -195,8 +189,8 @@ public class PSBT {
 
         int seenInputs = 0;
         int seenOutputs = 0;
-        int seenGlobals = 0;
 
+        parseOK = false;
         psbtBytes = Hex.decode(strPSBT);
         psbtByteBuffer = ByteBuffer.wrap(psbtBytes);
 
@@ -205,12 +199,23 @@ public class PSBT {
         Log("--- parsing header ---", true);
 
         byte[] magicBuf = new byte[4];
-        psbtByteBuffer.get(magicBuf);
+        try {
+            psbtByteBuffer.get(magicBuf);
+        }
+        catch(BufferUnderflowException e) {
+            throw new Exception("Truncated PSBT", e);
+        }
         if(!PSBT.PSBT_MAGIC.equalsIgnoreCase(Hex.toHexString(magicBuf)))    {
             throw new Exception("Invalid magic value");
         }
 
-        byte sep = psbtByteBuffer.get();
+        byte sep;
+        try {
+            sep = psbtByteBuffer.get();
+        }
+        catch(BufferUnderflowException e) {
+            throw new Exception("Truncated PSBT", e);
+        }
         if(sep != PSBT_HEADER_SEPARATOR)    {
             throw new Exception("Bad 0xff separator:" + Hex.toHexString(new byte[] { sep }));
         }
@@ -234,20 +239,16 @@ public class PSBT {
 
             PSBTEntry entry = parse();
             if(entry == null)    {
-                Log("parse returned null entry", true);
-//                exit(0);
+                throw new Exception("Truncated PSBT");
             }
             entry.setState(currentState);
 
             if(entry.getKey() == null)    {         // length == 0
                 switch (currentState)   {
                     case STATE_GLOBALS:
+                        // BIP-174 ends the global map at the first 0x00 separator.
                         psbtGlobals.add(entry);
-                        seenGlobals++;
-                        if(seenGlobals == 2) { // TODO: THIS NEEDS TO BE CHANGED
-                            // (it only works if we are expecting 2 globals)
-                            currentState = STATE_INPUTS;
-                        }
+                        currentState = STATE_INPUTS;
                         break;
                     case STATE_INPUTS:
                         psbtInputs.add(entry);
@@ -264,11 +265,9 @@ public class PSBT {
                         }
                         break;
                     case STATE_END:
-                        parseOK = true;
-                        break;
+                        throw new Exception("Trailing bytes after PSBT");
                     default:
-                        Log("unknown state", true);
-                        break;
+                        throw new Exception("Invalid PSBT state");
                 }
             }
             else if(currentState == STATE_GLOBALS)    {
@@ -287,7 +286,8 @@ public class PSBT {
                             Log("xpub: " + serializeXPUB(entry.getKeyData()), true);
                         break;
                     case PSBT.PSBT_GLOBAL_VERSION:
-                        Log("version:" + Integer.valueOf(Hex.toHexString(entry.getKeyData()), 10), true);
+                        // The version is the value. This key has no key data.
+                        Log("version:" + Hex.toHexString(entry.getData() == null ? new byte[0] : entry.getData()), true);
                         break;
                     case PSBT.PSBT_GLOBAL_PROPRIETARY:
                         Log("proprietary global data", true);
@@ -328,25 +328,31 @@ public class PSBT {
                 }
             }
             else if(currentState == STATE_END)    {
-                Log("end PSBT", true);
+                throw new Exception("Trailing bytes after PSBT");
             }
             else    {
-                Log("panic", true);
+                throw new Exception("Invalid PSBT state");
+            }
+
+            // Reaching the end state is not success while unread bytes remain.
+            if(currentState == STATE_END && psbtByteBuffer.hasRemaining())    {
+                throw new Exception("Trailing bytes after PSBT");
             }
 
         }
 
-        if(currentState == STATE_END)   {
-            Log("--- ***** END ***** ---", true);
-
-            parseOK = true;
+        if(currentState != STATE_END || transaction == null)   {
+            throw new Exception("Truncated PSBT");
         }
+
+        Log("--- ***** END ***** ---", true);
+        parseOK = true;
 
         Log("", true);
 
     }
 
-    private PSBTEntry parse()    {
+    private PSBTEntry parse() throws Exception    {
 
         PSBTEntry entry = new PSBTEntry();
 
@@ -357,6 +363,9 @@ public class PSBT {
             if(keyLen == 0x00)    {
                 Log("separator 0x00", true);
                 return entry;
+            }
+            if(keyLen > psbtByteBuffer.remaining())    {
+                throw new Exception("Truncated PSBT");
             }
 
             byte[] key = new byte[keyLen];
@@ -376,6 +385,9 @@ public class PSBT {
 
             int dataLen = PSBT.readCompactInt(psbtByteBuffer);
             Log("data length:" + dataLen, true);
+            if(dataLen > psbtByteBuffer.remaining())    {
+                throw new Exception("Truncated PSBT");
+            }
 
             byte[] data = new byte[dataLen];
             psbtByteBuffer.get(data);
@@ -389,10 +401,8 @@ public class PSBT {
             return entry;
 
         }
-        catch(Exception e) {
-            Log("Exception:" + e.getMessage(), true);
-            e.printStackTrace();
-            return null;
+        catch(BufferUnderflowException e) {
+            throw new Exception("Truncated PSBT", e);
         }
 
     }
@@ -413,15 +423,24 @@ public class PSBT {
         psbtGlobals.add(populateEntry(type, keydata, data));
     }
 
-    public void addInput(NetworkParameters params, byte[] fingerprint, ECKey eckey, long amount, int purpose, int type, int account, int chain, int index) throws Exception    {
-        SegwitAddress segwitAddress = new SegwitAddress(eckey, params);
-        byte[] redeemScriptBuf = new byte[1 + segwitAddress.segwitRedeemScript().getProgram().length];
-        redeemScriptBuf[0] = (byte)0x16;
-        System.arraycopy(segwitAddress.segwitRedeemScript().getProgram(), 0, redeemScriptBuf, 1, segwitAddress.segwitRedeemScript().getProgram().length);
+    public void addInput(NetworkParameters params, byte[] fingerprint, ECKey eckey, long amount, int purpose, int type, int account, int chain, int index, String transactionData, int utxoIndex) throws Exception    {
+        // #477: the prev tx arrives verified (hash, value and - on the
+        // compose path - script held against the wallet's own derivation).
+        // Both utxo fields are written from that one transaction so a signer
+        // reads the same truth from either, and the two can never disagree:
+        // the witness utxo is the referenced output itself, and its value
+        // must equal the amount the caller verified.
+        Transaction prevTx = new Transaction(params, Hex.decode(transactionData));
+        if(utxoIndex < 0 || utxoIndex >= prevTx.getOutputs().size())    {
+            throw new Exception("utxoIndex out of range:" + utxoIndex);
+        }
+        TransactionOutput referenced = prevTx.getOutput((long)utxoIndex);
+        if(referenced.getValue().value != amount)    {
+            throw new Exception("witness utxo amount disagrees with prev tx:" + amount + " != " + referenced.getValue().value);
+        }
 
-        byte[] utxoBuf = writeSegwitInputUTXO(amount, redeemScriptBuf);
-
-        addInput(PSBT_IN_WITNESS_UTXO, null, utxoBuf);
+        addInput(PSBT_IN_NON_WITNESS_UTXO, null, Hex.decode(transactionData));
+        addInput(PSBT_IN_WITNESS_UTXO, null, referenced.bitcoinSerialize());
         addInput(PSBT_IN_BIP32_DERIVATION, eckey.getPubKey(), writeBIP32Derivation(fingerprint, purpose, type, account, chain, index));
         addInputSeparator();
     }
@@ -432,7 +451,16 @@ public class PSBT {
         byte[] redeemScript = Hex.decode(compatibleSegwit.segwitRedeemScriptToString());
 
 
-        Transaction tx = new Transaction(TestNet3Params.get(), Hex.decode(transactionData));
+        // #477: parse with the caller's network, not a hardcoded TestNet3,
+        // and hold the arm to the same agreement rule: the witness utxo is
+        // read from the referenced output, so the amount must match it.
+        Transaction tx = new Transaction(params, Hex.decode(transactionData));
+        if(utxoIndex < 0 || utxoIndex >= tx.getOutputs().size())    {
+            throw new Exception("utxoIndex out of range:" + utxoIndex);
+        }
+        if(tx.getOutput((long)utxoIndex).getValue().value != amount)    {
+            throw new Exception("witness utxo amount disagrees with prev tx:" + amount);
+        }
 
         addInput(PSBT_IN_NON_WITNESS_UTXO, null, Hex.decode(transactionData));
         addInput(PSBT_IN_WITNESS_UTXO, null, tx.getOutput(utxoIndex).bitcoinSerialize());
@@ -442,9 +470,18 @@ public class PSBT {
         addInputSeparator();
     }
 
-    public void addInputLegacy (byte[] fingerprint, ECKey eckey, long amount, int purpose, int type, int account, int chain, int index, String transactionData) throws Exception {
-
-        //System.arraycopy(transactionData, 0, transactionBytes, 0, transactionData.length());
+    public void addInputLegacy (NetworkParameters params, byte[] fingerprint, ECKey eckey, long amount, int purpose, int type, int account, int chain, int index, String transactionData, int utxoIndex) throws Exception {
+        // #477: the legacy arm carried the whole prev tx but never checked
+        // the amount against it - the amount parameter was simply unused.
+        // The referenced output's value must now agree with what the caller
+        // verified, the same rule as the SegWit arms.
+        Transaction prevTx = new Transaction(params, Hex.decode(transactionData));
+        if(utxoIndex < 0 || utxoIndex >= prevTx.getOutputs().size())    {
+            throw new Exception("utxoIndex out of range:" + utxoIndex);
+        }
+        if(prevTx.getOutput((long)utxoIndex).getValue().value != amount)    {
+            throw new Exception("non-witness utxo amount disagrees with prev tx:" + amount);
+        }
 
         addInput(PSBT_IN_NON_WITNESS_UTXO, null, Hex.decode(transactionData));
         addInput(PSBT_IN_SIGHASH_TYPE, null, Hex.decode("01000000"));
@@ -538,31 +575,12 @@ public class PSBT {
         // separator
         baos.write(PSBT_HEADER_SEPARATOR);
 
-        //globals
+        // One unsigned-transaction global, then the BIP-174 0x00 separator.
         baos.write(writeCompactInt(1L));                                // key length
         baos.write((byte)0x00);                                             // key
         baos.write(txLen, 0, txLen.length);                             // value length
         baos.write(serialized, 0, serialized.length);                   // value
         baos.write((byte)0x00);
-/*
-        for(PSBTEntry entry : psbtGlobals)   {
-            if(entry.getKey() == null)   {
-                baos.write((byte)0x00);
-            }
-            else   {
-                int keyLen = 1;
-                if(entry.getKeyData() != null)    {
-                    keyLen += entry.getKeyData().length;
-                }
-                baos.write(writeCompactInt(keyLen));
-                baos.write(entry.getKey());
-                baos.write(writeCompactInt(entry.getData().length));
-                baos.write(entry.getData());
-            }
-        }
-
- */
-
 
         // inputs
         for(PSBTEntry entry : psbtInputs)   {
@@ -687,32 +705,53 @@ public class PSBT {
             case (byte)0xfd: {
                 byte[] buf = new byte[2];
                 psbtByteBuffer.get(buf);
-                ByteBuffer byteBuffer = ByteBuffer.wrap(buf);
-//                log("value:" + Hex.toHexString(buf), true);
-                byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
-                return byteBuffer.getShort();
+                return (buf[0] & 0xff) | ((buf[1] & 0xff) << 8);
             }
             case (byte)0xfe: {
                 byte[] buf = new byte[4];
                 psbtByteBuffer.get(buf);
-                ByteBuffer byteBuffer = ByteBuffer.wrap(buf);
-//                log("value:" + Hex.toHexString(buf), true);
-                byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
-                return byteBuffer.getInt();
+                long value = (buf[0] & 0xffL)
+                        | ((buf[1] & 0xffL) << 8)
+                        | ((buf[2] & 0xffL) << 16)
+                        | ((buf[3] & 0xffL) << 24);
+                if(value > Integer.MAX_VALUE)    {
+                    throw new Exception("Data too long:" + value);
+                }
+                return (int)value;
             }
             case (byte)0xff: {
                 byte[] buf = new byte[8];
                 psbtByteBuffer.get(buf);
                 ByteBuffer byteBuffer = ByteBuffer.wrap(buf);
-//                log("value:" + Hex.toHexString(buf), true);
                 byteBuffer.order(ByteOrder.LITTLE_ENDIAN);
                 throw new Exception("Data too long:" + byteBuffer.getLong());
             }
             default:
-//                Log("compact int value:" + "value:" + Hex.toHexString(new byte[] { b }), true);
                 return (int)(b & 0xff);
         }
 
+    }
+
+    /**
+     * Inflates a gzip PSBT and drops CR/LF, the same way the old line
+     * reader did. Stops once the inflated text passes {@link #MAX_TEXT_CHARS}.
+     */
+    private static String inflatePsbtText(byte[] psbt) throws Exception {
+        try (ByteArrayInputStream bis = new ByteArrayInputStream(psbt);
+             GZIPInputStream gis = new GZIPInputStream(bis)) {
+            ByteArrayOutputStream raw = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int total = 0;
+            int n;
+            while ((n = gis.read(buf)) >= 0) {
+                if (n > MAX_TEXT_CHARS - total) {
+                    throw new Exception("Data too long:" + (total + (long) n));
+                }
+                total += n;
+                raw.write(buf, 0, n);
+            }
+            return raw.toString("UTF-8").replace("\r", "").replace("\n", "");
+        }
     }
 
     public static byte[] writeCompactInt(long val)   {
@@ -969,10 +1008,8 @@ public class PSBT {
 
         if(bDebug)  {
             sbLog.append(s);
-            System.out.print(s);
             if(eol)    {
                 sbLog.append("\n");
-                System.out.print("\n");
             }
         }
 

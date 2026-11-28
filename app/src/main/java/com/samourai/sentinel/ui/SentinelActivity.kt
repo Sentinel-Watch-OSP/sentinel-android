@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.Bundle
 import android.util.DisplayMetrics
 import android.view.MenuItem
-import android.view.WindowManager
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -17,11 +16,20 @@ import com.samourai.sentinel.R
 import com.samourai.sentinel.core.access.AccessFactory
 import com.samourai.sentinel.ui.fragments.AddNewPubKeyBottomSheet
 import com.samourai.sentinel.ui.utils.PrefsUtil
+import com.samourai.sentinel.ui.views.applyScreenshotPolicy
+import com.samourai.sentinel.ui.views.hasShowingLockScreen
 import com.samourai.sentinel.ui.views.swipeLayout.SwipeBackLayout
 import com.samourai.sentinel.ui.views.swipeLayout.app.SwipeBackActivityBase
 import com.samourai.sentinel.ui.views.swipeLayout.app.SwipeBackActivityHelper
 import org.koin.java.KoinJavaComponent.inject
 import kotlin.math.roundToInt
+
+/**
+ * #300. A process Android restored onto a screen other than the lock
+ * has not been admitted yet. The screen must not run.
+ */
+internal fun shouldBounceUnadmittedSession(sessionAdmitted: Boolean): Boolean =
+    !sessionAdmitted
 
 open class SentinelActivity : AppCompatActivity(), SwipeBackActivityBase {
 
@@ -30,19 +38,46 @@ open class SentinelActivity : AppCompatActivity(), SwipeBackActivityBase {
     private val displayMetrics: DisplayMetrics by lazy { resources.displayMetrics }
     private lateinit var mHelper: SwipeBackActivityHelper
 
-    override fun onCreate(savedInstanceState: Bundle?) {
+    /**
+     * #300: final so a subclass cannot run payload work before the
+     * gate. Android restores whatever activity was on top when the
+     * process died. That activity used to read the PIN-encrypted
+     * payloads (Home's "Could not load collections", #300), export
+     * the still-empty in-memory list (#289), or crash on a null
+     * collection (#291) before MainActivity's lock ever ran.
+     * Subclasses implement [onCreateAdmitted], which is not called
+     * until this process has been admitted.
+     */
+    final override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (shouldBounceUnadmittedSession(accessFactory.isSessionAdmitted)) {
+            startActivity(Intent(this, MainActivity::class.java).apply {
+                // #528: CLEAR_TASK is ignored unless NEW_TASK is set too.
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+            finish()
+            return
+        }
         window.statusBarColor = ContextCompat.getColor(this, R.color.v3_primary)
         mHelper = SwipeBackActivityHelper(this)
         mHelper.onActivityCreate();
         overridePendingTransition(R.anim.slide_in, R.anim.no_anim)
         mHelper.swipeBackLayout
             .setScrollThresHold(0.7f)
+        onCreateAdmitted(savedInstanceState)
     }
 
+    /**
+     * Subclass setup. Not called when this process has not passed
+     * the PIN / no-PIN gate. Do not call super.onCreate from here.
+     */
+    protected open fun onCreateAdmitted(savedInstanceState: Bundle?) {}
 
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)
+        // A bounced activity is finished inside onCreate, before the
+        // helper exists. onPostCreate still runs.
+        if (!::mHelper.isInitialized) return
          mHelper.onPostCreate()
     }
 
@@ -55,9 +90,10 @@ open class SentinelActivity : AppCompatActivity(), SwipeBackActivityBase {
         super.onResume()
         // Prefs are nullable by design (GenericPrefDelegate<T?>); `!!` here crashed
         // on a fresh install and after clearAll().
-        if (prefsUtil.pinHash?.isNotBlank() == true && accessFactory.isTimedOut) {
+        if (prefsUtil.isPinConfigured() && accessFactory.isTimedOut) {
             startActivity(Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                // #528: CLEAR_TASK is ignored unless NEW_TASK is set too.
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
             })
             // Finish and bail out: continuing to resume behind the lock screen
             // leaves this activity in a half-initialised state, and anything that
@@ -65,11 +101,32 @@ open class SentinelActivity : AppCompatActivity(), SwipeBackActivityBase {
             finish()
             return
         }
-        if (prefsUtil.displaySecure == true) {
-            window.setFlags(
-                WindowManager.LayoutParams.FLAG_SECURE,
-                WindowManager.LayoutParams.FLAG_SECURE
-            )
+        // #511: apply Disable Screenshots both ways. The old branch
+        // only ever added FLAG_SECURE, so a flag left by the PIN pad
+        // (or a toggle from on to off) stayed for the life of the
+        // window. A showing pad keeps the flag until it leaves; its
+        // own teardown puts the window back to the setting.
+        if (!hasShowingLockScreen()) {
+            window.applyScreenshotPolicy(prefsUtil.displaySecure == true)
+        }
+    }
+
+    /**
+     * #290: the idle clock used to count 15 minutes from the last
+     * *unlock*, so an actively-used session hit the wall mid-flow and
+     * lost whatever screen it was on. Every user interaction now
+     * refreshes the timestamp; the wall still applies in full after
+     * real inactivity, and every onResume still enforces it.
+     *
+     * MainActivity is a plain AppCompatActivity - not a
+     * SentinelActivity - so this can never fire on the lock pad
+     * itself. updatePin() touches only the timestamp: never
+     * sessionAdmitted, never the payload key.
+     */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        if (prefsUtil.isPinConfigured()) {
+            accessFactory.updatePin()
         }
     }
 
@@ -85,8 +142,7 @@ open class SentinelActivity : AppCompatActivity(), SwipeBackActivityBase {
             .setTitle(resources.getString(R.string.permission_alert_dialog_title_camera))
             .setMessage(resources.getString(R.string.permission_dialog_message_camera))
             .setNegativeButton(resources.getString(R.string.no)) { _, _ ->
-                val bottomSheetFragment = AddNewPubKeyBottomSheet()
-                bottomSheetFragment.show(supportFragmentManager, bottomSheetFragment.tag)
+                onCameraRationaleDeclined()
             }
             .setPositiveButton(resources.getString(R.string.yes)) { _, _ ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -98,7 +154,29 @@ open class SentinelActivity : AppCompatActivity(), SwipeBackActivityBase {
             .show()
     }
 
-    protected fun askNotificationPermission() {
+    /**
+     * #299: the rationale's NO used to show AddNewPubKeyBottomSheet
+     * unconditionally, so a first-run user who declined the camera on
+     * the way to Dojo setup was dumped on the xpub scanner and never
+     * offered the Dojo sheet - even though pairing via Paste needs no
+     * camera. The default below is the old behaviour verbatim, kept
+     * for callers whose ask really is a pubkey add
+     * (CollectionEditActivity's FAB); HomeActivity overrides it to
+     * route through the same connectingDojo branch its
+     * onRequestPermissionsResult already runs.
+     */
+    protected open fun onCameraRationaleDeclined() {
+        val bottomSheetFragment = AddNewPubKeyBottomSheet()
+        bottomSheetFragment.show(supportFragmentManager, bottomSheetFragment.tag)
+    }
+
+    /**
+     * [onComplete] fires once this dialog is dismissed (any button, or tapped
+     * outside) so callers that also need to show their own popup - e.g. the
+     * initial-setup flow queuing the dojo setup sheet next - can wait for it
+     * instead of showing both at once.
+     */
+    protected fun askNotificationPermission(onComplete: () -> Unit = {}) {
         MaterialAlertDialogBuilder(this)
             .setTitle(resources.getString(R.string.permission_alert_dialog_title_notifications))
             .setMessage(resources.getString(R.string.permission_dialog_message_notifications))
@@ -112,6 +190,7 @@ open class SentinelActivity : AppCompatActivity(), SwipeBackActivityBase {
                     )
                 }
             }
+            .setOnDismissListener { onComplete() }
             .show()
     }
 

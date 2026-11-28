@@ -57,6 +57,18 @@
     <string name="pin_5_8">Please create a PIN code between 5 and 8 characters. You will need this PIN to access Sentinel on this device.</string>
     <string name="pin_5_8_confirm">Please confirm 5-8 digit PIN code</string>
     <string name="pin_error">Pin code error</string>
+    <!-- #415: wrong-PIN advisory swapped into the prompt slot. -->
+    <string name="pin_incorrect" translatable="false">Incorrect PIN</string>
+    <string name="pin_unavailable" translatable="false">PIN unavailable</string>
+    <!-- #420: a current-format restore carries no PIN. The offer is a dialog. -->
+    <string name="restore_pin_offer_title" translatable="false">No PIN on this device</string>
+    <string name="restore_pin_offer_message" translatable="false">This backup has no PIN on this device. Set a PIN now?</string>
+    <string name="restore_pin_set" translatable="false">Set PIN</string>
+    <string name="restore_pin_not_now" translatable="false">Not now</string>
+    <string name="restore_pin_kept_title" translatable="false">Backup PIN not applied</string>
+    <string name="restore_pin_kept_message" translatable="false">This device already has a PIN, so the PIN from the backup was not applied.</string>
+    <string name="restore_pin_mismatch" translatable="false">Pins are not the same</string>
+    <string name="restore_pin_save_failed" translatable="false">Could not save PIN</string>
     <string name="no_internet">No Internet connectivity. Please try again.</string>
     <string name="bip38_pw">BIP38 password</string>
     <string name="bip38_pw_error">BIP38 password error</string>
@@ -80,9 +92,10 @@
 
     <string name="enter_xpub">Enter XPUB or bitcoin address.</string>
     <string name="xpub_error">There was an error creating a wallet from your XPUBs/bitcoin addresses. Please try again.</string>
-
     <string name="create_pin">Create PIN code</string>
     <string name="confirm_pin">Confirm PIN code</string>
+    <!-- The PIN pad backspace key is an image. TalkBack needs a name, in the device language. -->
+    <string name="pin_pad_backspace">Backspace</string>
     <string name="entering_stealth">Applying PIN code. Please wait.</string>
 
     <string name="error_activating_stealth">Error activating stealth launch. If the error persists, reinstall Sentinel.</string>
@@ -98,6 +111,7 @@
     <string name="deposit">Deposit</string>
 
     <string name="xpub_label">Label</string>
+    <string name="pubkey_fingerprint_missing_hint" translatable="false">Not included in this xpub, enter it from your signer</string>
     <string name="new_account">New account</string>
 
     <string name="total_title">Total</string>
@@ -114,7 +128,6 @@
     <string name="decryption_error">There was an error while decrypting your wallet backup. Please try again.</string>
     <string name="restore_wallet_from_backup">Restore wallet from backup</string>
 
-    <string name="choose_email_client">Choose an Email client:</string>
 
     <string name="bip32_account">BIP32 account</string>
     <string name="bip44_account">BIP44/49 account</string>
@@ -153,7 +166,7 @@
     <string name="get_started">Get Started</string>
     <string name="add_first_address">Add any Bitcoin address or XPUB and Sentinel will be activated</string>
 
-    <string name="tx_length_error">Samourai does not handle transactions over 100KB in size. Please try splitting your transaction.</string>
+    <string name="tx_length_error">Sentinel does not handle transactions over 100KB in size. Please try splitting your transaction.</string>
     <string name="tx_hex">Transaction hex</string>
     <string name="enter_tx_hex">Enter transaction in hex format</string>
     <string name="broadcast_transaction">Broadcast transaction</string>
@@ -169,7 +182,7 @@
     <string name="permission_alert_dialog_title_notifications">Requesting notification permission</string>
     <string name="permission_dialog_message_notifications">Sentinel needs access to push notifications to show Tor status and incoming txs.</string>
 
-    <string name="is_offline">Samourai is offline</string>
+    <string name="is_offline">Sentinel is offline</string>
     <string name="history_will_be_updated">Balance and transaction history will not be updated until a working data connection is established</string>
     <string name="you_received_s">You received</string>
     <string name="paynym_follow_message">This fee covers the cost of creating a special  type of transaction on the blockchain.  This keeps PayNym decentralized</string>
@@ -180,11 +193,11 @@
     <string name="dojo_headline">Power Sentinel with your Dojo</string>
     <string name="preorder">Preorder</string>
     <string name="plug_and_play_full_bitcoin_node_automatically">- Plug and Play\n\n -Automatically configured Tor hidden service\n\n -Independence from other servers</string>
-    <string name="connect_to_existing_dojo">Connect to Dojo</string>
+    <string name="connect_to_existing_dojo">Connect to your Dojo</string>
     <string name="dojo_connect_instruction">If you already have a Dojo Full Node or are \nrunning the free and open source Dojo Software\non your own hardware, scan the pairing QR code\nlocated on the Dojo Maintenance control panel</string>
     <string name="powering_sentinel">Connecting to your own Dojo full node offers the best level of privacy and independence when interfacing with the Bitcoin network.</string>
     <string name="disable">Disable</string>
-    <string name="disable_dojo">Change/Disable</string>
+    <string name="disable_dojo">Change /\nDisable</string>
     <!--
       Opens the Dojo pairing credentials sheet. Marked translatable="false" for now
       to match the project's existing pattern of English fallbacks for newer
@@ -192,6 +205,113 @@
     -->
     <string name="dojo_pairing_details" translatable="false">Details</string>
     <string name="Enabled">Enabled</string>
+
+    <!--
+      Community Dojo directory (Dojo Bay) picker, shown from the Dojo pairing
+      flow. Marked translatable="false" to match the project's existing pattern
+      of English fallbacks for newer strings (see dojo_pairing_details above).
+    -->
+    <string name="community_dojo_browse_button" translatable="false">Browse community Dojos (DojoBay.org)</string>
+    <string name="community_dojo_warning_title" translatable="false">Privacy warning</string>
+    <string name="community_dojo_warning_message" translatable="false">IT IS HIGHLY RECOMMENDED TO RUN YOUR OWN DOJO! It is easy to do within Start9/Umbrel or on your own hardware. This is a list of a federation of community members who run Dojo\'s for others to use in order to use Sentinel tools. Connecting to a Dojo that is not your own shares your transaction history and addresses with the owner of the Dojo. You are trusting this node with your privacy.</string>
+    <string name="community_dojo_continue" translatable="false">Continue</string>
+    <string name="community_dojo_toolbar_title" translatable="false">Community Dojos (DojoBay.org)</string>
+    <string name="community_dojo_connecting_tor" translatable="false">Connecting via Tor…</string>
+    <!-- #135: name the server-side probe reality so a 1-2 minute wait is
+         expected instead of feeling hung. -->
+    <string name="community_dojo_fetching" translatable="false">Fetching the DojoBay.org directory over Tor… Dojo Bay probes every listed node before answering; this can take a minute or two</string>
+    <string name="community_dojo_fetching_elapsed" translatable="false">Fetching the DojoBay.org directory over Tor… Dojo Bay probes every listed node before answering; this can take a minute or two (%1$d s elapsed)</string>
+    <!-- #135: timeout-shaped failures get plain-language copy; the
+         dominant latency is Dojo Bay probing every listed node, and a
+         retry usually answers quickly once the probe cache is warm. -->
+    <string name="community_dojo_probe_timeout" translatable="false">Probing timed out. A second try is sometimes needed and usually answers quickly.</string>
+    <string name="community_dojo_auto_retry" translatable="false">The first try did not get an answer - retrying. Dojo Bay usually answers on the second try…</string>
+    <string name="community_dojo_empty" translatable="false">No active %1$s Dojos were found on DojoBay.org right now.</string>
+    <string name="community_dojo_error" translatable="false">Could not reach Dojo Bay: %1$s</string>
+    <string name="community_dojo_retry" translatable="false">Retry</string>
+    <string name="community_dojo_status_dot_description" translatable="false">Dojo online status</string>
+    <!-- Dojo Bay unreachable: the last list fetched is kept and shown with
+         its date, and the directory address can be changed. -->
+    <string name="community_dojo_cached_refreshing" translatable="false">Showing saved list from %1$s · checking Dojo Bay… (%2$d s)</string>
+    <string name="community_dojo_cached_unreachable" translatable="false">Dojo Bay unreachable · showing list from %1$s</string>
+    <string name="community_dojo_waiting_tor" translatable="false">Waiting for Tor…</string>
+    <string name="community_dojo_cached_waiting_tor" translatable="false">Showing saved list from %1$s · waiting for Tor…</string>
+    <string name="community_dojo_tor_still_starting" translatable="false">Tor is still starting (%1$d%%)… The first start after installing can take a few minutes. The list loads by itself when Tor is ready.</string>
+    <string name="community_dojo_cached_tor_starting" translatable="false">Showing saved list from %1$s · Tor is still starting (%2$d%%)…</string>
+    <!-- Dojo Bay answered with no Dojos at all: the saved list is kept. -->
+    <string name="community_dojo_cached_listed_none" translatable="false">Dojo Bay currently lists no Dojos · showing list from %1$s</string>
+    <string name="community_dojo_listed_none" translatable="false">Dojo Bay currently lists no Dojos, and there is no saved list. You can still pair with Connect to your Dojo by scanning or pasting a Dojo\'s pairing details, or change the Dojo Bay address.</string>
+    <!-- operator.json 404: the saved list stays up, with no age limit. -->
+    <string name="community_dojo_cached_no_operator" translatable="false">Saved list from %1$s · Dojo Bay has no operator statement, so it can\'t be re-checked</string>
+    <string name="community_dojo_unreachable_no_cache" translatable="false">Could not reach Dojo Bay: %1$s. There is no saved list yet. You can still pair with Connect to your Dojo by scanning or pasting a Dojo\'s pairing details, or change the Dojo Bay address.</string>
+    <string name="community_dojo_failed_two_tries" translatable="false">Dojo Bay could not be reached after two tries. Tap Retry to try again. There is no saved list yet. You can still pair with Connect to your Dojo by scanning or pasting a Dojo\'s pairing details, or change the Dojo Bay address.</string>
+    <string name="community_dojo_change_address" translatable="false">Change Dojo Bay address</string>
+    <string name="dojobay_address_title" translatable="false">Dojo Bay address</string>
+    <string name="dojobay_address_message" translatable="false">The directory the Community Dojos list is read from. Anyone can run a Dojo Bay. Enter its onion address and its operator\'s BIP47 payment code, as published by the operator. The list is shown only if the Dojo Bay\'s signed operator statement verifies against that code. Requests always go over Tor.</string>
+    <string name="dojobay_address_hint" translatable="false">http://….onion/</string>
+    <string name="dojobay_address_label" translatable="false">Onion address</string>
+    <string name="dojobay_code_label" translatable="false">Operator\'s payment code</string>
+    <string name="dojobay_code_hint" translatable="false">PM8T…</string>
+    <string name="dojobay_address_invalid_not_onion" translatable="false">Only onion addresses can be used. Enter the Dojo Bay\'s v3 .onion address.</string>
+    <string name="dojobay_address_invalid_not_http" translatable="false">Use http:// with an onion address. Tor already encrypts the connection end to end.</string>
+    <string name="dojobay_code_invalid_empty" translatable="false">Enter the operator\'s payment code. A custom Dojo Bay is only used once its signature verifies against this code.</string>
+    <string name="dojobay_code_invalid" translatable="false">That is not a valid BIP47 payment code. It starts with PM8T and is 116 characters long.</string>
+    <string name="dojobay_code_not_default" translatable="false">This is the default Dojo Bay, whose operator code is built in. Leave the code empty, or use Reset to default.</string>
+    <string name="community_dojo_refused_no_code" translatable="false">No operator payment code is saved for this Dojo Bay (%1$s). Change the Dojo Bay address and enter the operator\'s code.</string>
+    <string name="community_dojo_refused_missing" translatable="false">This Dojo Bay (%1$s) did not provide a signed operator statement, so the app cannot confirm who runs it. Its list is not shown.</string>
+    <string name="dojobay_address_save" translatable="false">Save</string>
+    <string name="dojobay_address_reset" translatable="false">Reset to default</string>
+    <string name="dojobay_address_cancel" translatable="false">Cancel</string>
+    <string name="dojobay_address_saved" translatable="false">Dojo Bay address and operator code saved</string>
+    <string name="dojobay_address_reset_done" translatable="false">Dojo Bay address reset to default</string>
+    <string name="dojobay_address_invalid_empty" translatable="false">Enter an address</string>
+    <string name="dojobay_address_invalid_malformed" translatable="false">That is not a valid address. Enter the Dojo Bay\'s address, for example http://….onion/</string>
+    <string name="dojobay_address_invalid_onion" translatable="false">That is not a valid v3 onion address. Check it for typos: it needs 56 characters (letters a–z and digits 2–7) before .onion.</string>
+    <string name="dojobay_address_invalid_port" translatable="false">The port must be between 1 and 65535.</string>
+    <string name="dojobay_address_invalid_extras" translatable="false">Remove the user name, query, or fragment from the address</string>
+    <string name="network_directory_row_title" translatable="false">Dojo Bay directory</string>
+    <string name="network_directory_logo_description" translatable="false">Dojo Bay</string>
+    <string name="network_directory_default" translatable="false">Default · %1$s</string>
+    <string name="network_directory_custom" translatable="false">Custom · %1$s</string>
+    <string name="community_dojo_signed_by" translatable="false">Signed by %1$s</string>
+    <string name="dojo_pairing_default_directory_name" translatable="false">DojoBay.org</string>
+    <string name="dojo_pairing_signature_scope" translatable="false">The signature covers this Dojo\'s URL and connection details. Name and location come from the %1$s listing.</string>
+    <string name="dojo_pairing_signature_scope_with_explorer" translatable="false">The signature covers this Dojo\'s URL, connection details and block explorer. Name and location come from the %1$s listing.</string>
+    <string name="dojo_pairing_row_signed_by" translatable="false">Signed by</string>
+    <string name="dojo_pairing_signer_collision" translatable="false">Another listing uses this name with a different signer. Check the full code.</string>
+    <string name="community_dojo_signer_collision" translatable="false">Another listing uses this name with a different signer</string>
+    <string name="community_dojo_signed_by_expanded" translatable="false">Signed by</string>
+    <string name="community_dojo_signer_expand_description" translatable="false">Show the full signer code</string>
+    <string name="paynym_view_link" translatable="false">View on PayNym</string>
+    <string name="paynym_from_caption" translatable="false">from paynym.rs</string>
+    <string name="paynym_avatar_description" translatable="false">PayNym avatar</string>
+    <string name="paynym_avatar_failed_description" translatable="false">PayNym avatar unavailable</string>
+    <string name="paynym_copy_link" translatable="false">Copy link</string>
+    <string name="paynym_link_copied" translatable="false">PayNym link copied</string>
+    <string name="paynym_connecting_title" translatable="false">Connecting over Tor…</string>
+    <string name="paynym_connecting_message" translatable="false">PayNym opens only through Tor. The page loads as soon as Tor is ready.</string>
+    <string name="paynym_loading_title" translatable="false">Loading PayNym over Tor…</string>
+    <string name="paynym_loading_message" translatable="false">Onion pages can take a little while to answer.</string>
+    <string name="paynym_unreachable_title" translatable="false">Couldn\'t reach PayNym over Tor</string>
+    <string name="paynym_unreachable_message" translatable="false">The page didn\'t load. Tor may still be connecting, or PayNym may be busy. Try again, or copy the link to open it elsewhere over Tor.</string>
+    <string name="paynym_retry" translatable="false">Retry</string>
+    <string name="paynym_page_not_found" translatable="false">No PayNym page to open: PayNym has no name for this code, or it couldn\'t be reached over Tor.</string>
+    <string name="paynym_tor_required_off" translatable="false">PayNym is an onion site, so it opens only through Tor, and Tor is not running. Start Tor, or copy the link to open it elsewhere over Tor.</string>
+    <string name="paynym_tor_required_unsupported" translatable="false">PayNym is an onion site, so it opens only through Tor, and this device\'s WebView cannot route through Tor. It will not load here. Copy the link to open it elsewhere over Tor.</string>
+    <string name="paynym_tor_route_failed" translatable="false">PayNym could not be routed through Tor, so it will not load. Close this screen and try again, or copy the link.</string>
+    <string name="community_dojo_unverified" translatable="false">Signature check failed (%1$s) · can\'t pair</string>
+    <string name="community_dojo_unverified_toast" translatable="false">This Dojo\'s listing is not signed by its owner\'s payment code, so it can\'t be paired from here</string>
+    <string name="community_dojo_failure_missing" translatable="false">no signature</string>
+    <string name="community_dojo_failure_unreadable" translatable="false">unreadable signature</string>
+    <string name="community_dojo_failure_bad_signature" translatable="false">invalid signature</string>
+    <string name="community_dojo_failure_signer" translatable="false">signer is not the payment code</string>
+    <string name="community_dojo_failure_mismatch" translatable="false">details differ from what was signed</string>
+    <string name="community_dojo_failure_not_pairing" translatable="false">signed text is not pairing details</string>
+    <string name="community_dojo_refused_unverified" translatable="false">The operator signature of this Dojo Bay (%1$s) does not verify for this address. Its list is not shown.</string>
+    <string name="community_dojo_refused_pin" translatable="false">This Dojo Bay is signed by a different payment code (%1$s) from the operator code you entered (%2$s). Its list is not shown. Check the code with the operator, then change the Dojo Bay address.</string>
+    <string name="community_dojo_refused_default_pin" translatable="false">The default Dojo Bay is signed by an unexpected payment code (%1$s). Its list is not shown.</string>
+    <string name="copy_dojo_pairing_json" translatable="false">Copy Dojo pairing JSON</string>
+
     <string name="loading">loading…</string>
     <string name="tor_initializing">Tor initializing</string>
     <string name="enable">Enable</string>
@@ -256,6 +376,18 @@
     <string name="set_sat">Set your custom fee in sat/b.</string>
     <string name="custom_fee_too_low">Custom fee is set too low.</string>
     <string name="custom_fee_too_high">Custom fee is set too high.</string>
+    <!-- #77: typed fee rate on Send -->
+    <string name="fee_custom" translatable="false">Custom</string>
+    <string name="fee_use_slider" translatable="false">Use slider</string>
+    <string name="fee_custom_hint" translatable="false">Fee rate</string>
+    <string name="fee_custom_invalid" translatable="false">Enter a fee rate in sat/vB</string>
+    <string name="fee_custom_range" translatable="false">Between %1$s and %2$s sat/vB</string>
+    <string name="fee_custom_above_high" translatable="false">Well above the current High estimate (%1$d sat/vB)</string>
+    <string name="fee_custom_whole_only" translatable="false">Sweep uses whole sat/vB - enter a whole number</string>
+    <string name="fee_custom_exceeds_sweep" translatable="false">This fee would take the whole amount being swept</string>
+    <string name="fee_freshness_stale" translatable="false">Fee estimates are %1$s old. Check the mempool, or set a custom fee.</string>
+    <string name="fee_freshness_unknown" translatable="false">Fee estimates may be out of date. Check the mempool, or set a custom fee.</string>
+    <string name="fee_freshness_defaults" translatable="false">No fee estimates from your Dojo yet - these are defaults. Set a custom fee if the mempool is busy.</string>
     <string name="change_is_dust">The change from this transaction is a dust amount. Try again and either modify the spend amount or spend the entire balance.</string>
 
 
@@ -319,8 +451,257 @@
     <string name="advanced">Advanced</string>
     <string name="hide_your_bitcoin_balance_from_prying_eyes">Hide your balance from prying eyes</string>
     <string name="street_mode">Street mode</string>
+    <string name="whirlpool_auto_labels_title" translatable="false">Whirlpool auto-labels</string>
+    <string name="whirlpool_auto_labels_experimental" translatable="false">experimental</string>
+    <string name="whirlpool_auto_labels_summary_on" translatable="false">Tx0, Premix and Mix transactions are labeled automatically. Bad Bank coin labels are always applied.</string>
+    <string name="whirlpool_auto_labels_summary_off" translatable="false">Turning this off hides stored automatic Tx0, Premix and Mix transaction labels until it is turned back on. Bad Bank coin labels are always applied.</string>
+    <string name="whirlpool_auto_labels_dialog_title" translatable="false">Whirlpool auto-labels (experimental)</string>
+    <string name="whirlpool_auto_labels_dialog_message" translatable="false">Turning this on reads the full transaction history once. On a large wallet that can take a while. This labels Tx0, Premix and Mix transactions. Turning it off hides stored automatic transaction labels until it is turned back on. Bad Bank coin labels are always applied. Labels you set or edit yourself are never overwritten. For existing history to be labeled correctly, pull to refresh on the collections list. Some older Whirlpool transactions may remain unlabeled.</string>
     <string name="choose_collection">Choose collection</string>
     <string name="choose_pubkey">Choose Pubkey</string>
 
 
+    <!--
+      "Rescan Xpub" - asks the connected Dojo to re-run its restore import for
+      one or more public keys. Marked translatable="false" to match the
+      project's existing pattern of English fallbacks for newer strings (see
+      dojo_pairing_details above).
+    -->
+    <string name="rescan_xpub_title" translatable="false">Rescan Xpub</string>
+    <string name="rescan_xpub_settings_summary" translatable="false">Help querying correct balance</string>
+    <string name="rescan_xpub_warning_message" translatable="false">This will rescan your xpub on the current connected dojo. Giving a dojo your xpub shows them all of your wallet addresses in order to query a correct balance. Run your own dojo for maximum privacy.</string>
+    <string name="rescan_xpub_continue" translatable="false">Continue</string>
+    <string name="rescan_xpub_progress" translatable="false">Rescanning on the Dojo… this can take several minutes.</string>
+    <string name="rescan_xpub_progress_multi" translatable="false">Rescanning %1$d of %2$d… this can take several minutes.</string>
+    <string name="rescan_xpub_done" translatable="false">Rescan complete. Balances will refresh shortly.</string>
+    <string name="rescan_xpub_done_partial" translatable="false">Rescanned %1$d of %2$d public keys.</string>
+    <string name="rescan_xpub_still_running" translatable="false">The Dojo is still scanning. It carries on in the background - check the balance again in a few minutes.</string>
+    <string name="rescan_xpub_failed" translatable="false">The Dojo could not rescan:\n%1$s</string>
+    <string name="rescan_xpub_no_dojo" translatable="false">No Dojo is connected. Connect one first, then rescan.</string>
+    <string name="rescan_xpub_no_keys" translatable="false">There are no public keys to rescan yet.</string>
+    <string name="rescan_xpub_cooldown_soon" translatable="false">less than a minute</string>
+    <string name="rescan_xpub_cooldown_one_minute" translatable="false">1 minute</string>
+    <string name="rescan_xpub_cooldown_minutes" translatable="false">%1$d minutes</string>
+    <string name="rescan_xpub_cooldown_blocked" translatable="false">This public key was rescanned a few minutes ago. A rescan can take a while to show up, so give the Dojo time to finish before asking again - try in %1$s.</string>
+    <string name="rescan_xpub_cooldown_blocked_multi" translatable="false">All %1$d public keys were rescanned a few minutes ago. A rescan can take a while to show up, so give the Dojo time to finish before asking again - try in %2$s.</string>
+    <string name="rescan_xpub_cooldown_skipped" translatable="false">Skipped %1$d already rescanned a few minutes ago - try those again in %2$s.</string>
+
+    <string name="utxo_details_label_title" translatable="false">Label</string>
+    <string name="utxo_label_empty_hint" translatable="false">Tap to add label</string>
+    <string name="utxo_label_dialog_title" translatable="false">UTXO label</string>
+    <string name="utxo_label_input_hint" translatable="false">Label (leave empty to remove)</string>
+    <string name="utxo_label_badbank_hint" translatable="false">Shown as \'&lt;label&gt; (Bad Bank)\'</string>
+    <string name="tor_disable_dojo_blocked">You won\'t be able to disable Tor if Dojo is enabled</string>
+    <string name="camera_permission_denied">Camera Permission Denied</string>
+    <string name="no_dojo_connected">No Dojo connected</string>
+    <string name="invalid_pairing_payload">Invalid pairing payload</string>
+    <string name="invalid_payload">Invalid payload</string>
+    <string name="dojo_pairing_details_unavailable">No Dojo pairing details available</string>
+    <string name="no_api_key_found">No API key found</string>
+    <string name="dojo_qr_render_failed">Could not render pairing QR code</string>
+    <string name="network_category">Network</string>
+    <string name="network_bitcoin_row_title">Bitcoin Network</string>
+    <string name="network_mainnet">Mainnet</string>
+    <string name="network_testnet">Testnet</string>
+    <string name="network_switch_to_testnet">Switch to Testnet</string>
+    <string name="network_switch_to_mainnet">Switch to Mainnet</string>
+    <string name="network_switch_confirm_title">Switch to %1$s?</string>
+    <string name="network_switch_confirm_message">Sentinel will switch to %1$s and restart. Your current Dojo pairing will be removed and you will pair a %1$s Dojo next. Your watch-only keys, labels and settings are kept.</string>
+    <string name="network_switch_confirm_positive">Switch</string>
+    <string name="network_set_by_keys">Set by your keys</string>
+    <string name="dojo_unnamed">Unnamed Dojo</string>
+
+    <!--
+      #234: the pairing acknowledgment gate. A successful /auth/login no
+      longer auto-advances: the user confirms what was paired before the
+      commit lands and the xpub registration burst can start. Marked
+      translatable="false" to match the project's existing pattern of
+      English fallbacks for newer strings (see community_dojo_* above).
+    -->
+    <string name="dojo_pairing_confirm_title" translatable="false">Connect this Dojo?</string>
+    <string name="dojo_pairing_confirm_message" translatable="false">Sentinel is about to pair with this Dojo - all wallet traffic will flow to this node:</string>
+    <string name="dojo_pairing_confirm_accept" translatable="false">Pair</string>
+    <string name="dojo_pairing_confirm_decline" translatable="false">Don\'t pair</string>
+    <string name="dojo_pairing_declined" translatable="false">Pairing discarded</string>
+
+    <!--
+      #261: the deliberate post-consent failure toast. Pair can now fail
+      AFTER the user tapped Pair (stale key, node down, Tor timeout) - a
+      window that did not exist when the gate sat after the 200. Wording
+      says exactly what the state is: nothing committed, no wallet data
+      out. Replaces dojo_connect_failed (removed: its only caller was
+      this sheet's generic fail toast). #264 removed dojo_connect_error
+      the same way: its only caller was the sheet's catch-arm toast,
+      which rendered e.toString() - and with it the pairing URL - into
+      the UI. Marked translatable="false" to
+      match the project's existing pattern of English fallbacks for
+      newer strings (see dojo_pairing_confirm_* above).
+    -->
+    <string name="dojo_pairing_failed" translatable="false">Pairing failed. Nothing was paired and no wallet data was sent</string>
+
+    <!--
+      #256: pre-pair dialog row labels and post-pair receipt copy. The
+      verbose "Explorer: ..." phrasing dies with pairingConfirmationLines;
+      OK and dojo_unnamed are reused, not duplicated. Marked
+      translatable="false" to match the project's existing pattern of
+      English fallbacks for newer strings (see dojo_pairing_confirm_*
+      above).
+    -->
+    <string name="dojo_pairing_row_jurisdiction" translatable="false">Jurisdiction</string>
+    <string name="dojo_pairing_row_url" translatable="false">Dojo URL</string>
+    <string name="dojo_pairing_row_explorer" translatable="false">Explorer</string>
+    <string name="dojo_pairing_success_title" translatable="false">Dojo paired</string>
+    <string name="dojo_pairing_success_message" translatable="false">Sentinel is now paired with</string>
+
+    <!--
+      #250: the pairing-path network guard. The row label joins the
+      dojo_pairing_row_* family; the three decision lines append to
+      the pre-pair dialog's lead-in message under the #256 rows
+      (rendered values reuse network_testnet/network_mainnet, not
+      duplicates). Marked translatable="false" to match the
+      project's existing pattern of English fallbacks for newer
+      strings (see dojo_pairing_confirm_* above).
+    -->
+    <string name="dojo_pairing_row_network" translatable="false">Network</string>
+    <string name="dojo_pairing_network_will_set" translatable="false">Pairing this Dojo will set Sentinel to %1$s.</string>
+    <string name="dojo_pairing_network_mismatch" translatable="false">Warning: this Dojo looks like a %1$s node, but Sentinel tracks %2$s. Pairing it may break how balances and addresses display.</string>
+    <string name="dojo_pairing_network_refuse" translatable="false">This Dojo is declared %1$s, but Sentinel tracks %2$s, set by your keys. Pairing cannot continue.</string>
+    <!-- #294: why COMPOSE is disabled, shown inline on the field at fault. -->
+    <string name="send_error_invalid_address" translatable="false">Not a valid Bitcoin address</string>
+    <string name="send_error_wrong_network" translatable="false">That address is for a different network</string>
+    <string name="send_error_no_funds" translatable="false">No spendable coins in this collection</string>
+    <string name="send_error_insufficient_funds" translatable="false">More than the spendable balance</string>
+    <string name="send_error_cannot_compose" translatable="false">Cannot build a transaction from these inputs</string>
+    <!-- Prev-tx verification fails closed. The sentence does not name the input. -->
+    <string name="send_error_prev_tx_unverified" translatable="false">Unable to verify the previous transaction</string>
+    <!-- #282: one-time pairing password / backup password entry -->
+    <string name="pairing_password_title" translatable="false">Enter one time pairing password</string>
+    <string name="pairing_password_hint" translatable="false">Pairing password</string>
+    <string name="pairing_password_helper" translatable="false">Three words, as shown in your wallet</string>
+    <string name="pairing_password_decrypt" translatable="false">Decrypt</string>
+    <string name="pairing_password_paste" translatable="false">Paste</string>
+    <string name="password_show" translatable="false">Show password</string>
+    <string name="password_hide" translatable="false">Hide password</string>
+    <string name="pairing_password_not_a_word" translatable="false">Not a pairing word: \'%1$s\'</string>
+    <string name="pairing_password_too_many" translatable="false">A pairing password has three words</string>
+    <string name="pairing_password_wrong" translatable="false">Wrong password. Check the three words and try again</string>
+    <string name="backup_password_wrong" translatable="false">Incorrect password, please try again</string>
+    <!-- #399: each pairing-import failure has its own sentence. -->
+    <string name="pairing_import_wrong_password">Incorrect password, please try again.</string>
+    <string name="pairing_import_unrecognised">This pairing payload isn\'t in a format Sentinel recognises.</string>
+    <string name="pairing_import_legacy">This is an older pairing format this version of Sentinel does not support.</string>
+    <string name="pairing_import_not_json">The decrypted pairing data is not valid JSON.</string>
+    <string name="pairing_import_no_keys">This pairing payload has no valid keys to import.</string>
+    <string name="pairing_import_newer_ashigaru">This pairing was created by a newer version of Ashigaru (v%1$s) than this version of Sentinel supports. Please update Sentinel.</string>
+    <string name="pairing_import_skipped">Imported the keys that could be read. Skipped: %1$s.</string>
+    <string name="pairing_import_skipped_only">Skipped: %1$s.</string>
+    <string name="pairing_import_slot">%1$s (%2$s)</string>
+    <string name="pairing_import_slot_missing">missing</string>
+    <string name="pairing_import_slot_invalid">not a valid XPUB</string>
+    <string name="pairing_import_slot_unrecognised">unrecognised entry</string>
+    <string name="pairing_import_extra_entry">Entry %1$d</string>
+    <!-- #190: manual coin control -->
+    <string name="send_error_selection_insufficient" translatable="false">Selected coins do not cover the amount plus fee</string>
+    <string name="send_error_selection_blocked" translatable="false">A selected coin is now marked do-not-spend. Review your coin selection</string>
+    <string name="send_error_selection_missing" translatable="false">A selected coin is no longer unspent. Review your coin selection</string>
+    <!-- #566: the reviewed PSBT could not be exported, or is no longer the one on screen. -->
+    <string name="send_psbt_rebuilding" translatable="false">The transaction is still updating. Try again.</string>
+    <string name="send_psbt_unusable" translatable="false">This transaction could not be built. Try again.</string>
+    <string name="send_review_inputs_changed" translatable="false">A coin in this transaction was spent or frozen. Review it again.</string>
+    <string name="send_export_again" translatable="false">This transaction is no longer here. Export it again.</string>
+    <string name="send_export_failed" translatable="false">Could not save the file.</string>
+    <string name="send_share_failed" translatable="false">Could not share the file.</string>
+    <string name="send_export_incomplete" translatable="false">The file may be incomplete. Remove it.</string>
+    <string name="coin_picker_title" translatable="false">Coin control</string>
+    <string name="coin_picker_inputs_label" translatable="false">Inputs</string>
+    <string name="coin_picker_mode_auto" translatable="false">Automatic</string>
+    <string name="coin_picker_mode_pinned" translatable="false">%1$d pinned · %2$s BTC</string>
+    <string name="coin_picker_choose" translatable="false">Choose coins</string>
+    <string name="coin_picker_none_selected" translatable="false">No coins selected. Select the coins to spend, or keep automatic selection</string>
+    <string name="coin_picker_confirm" translatable="false">Spend selected (%d)</string>
+    <string name="coin_picker_use_auto" translatable="false">Use automatic selection</string>
+    <string name="coin_picker_do_not_spend" translatable="false">Do Not Spend</string>
+    <string name="coin_picker_frozen_refused" translatable="false">This coin is marked do-not-spend. Unmark it in UTXOs before spending it</string>
+    <string name="coin_picker_selection_refused" translatable="false">Your coins changed while picking. Review the selection and try again</string>
+    <string name="coin_picker_cospend_warning" translatable="false">Warning: this selection spends Bad Bank coins together with other coins. The transaction links them on-chain</string>
+    <string name="no_file_picker_available" translatable="false">No file picker is available on this device.</string>
+
+    <!--
+      #429: the off-network collection badge. Two templates, network
+      names interpolated; the paired/unpaired pick happens at bind
+      time via isDojoEnabled(). Network names reuse
+      network_testnet / network_mainnet (the #250 precedent), not
+      duplicates. Marked translatable="false" to match the project's
+      existing pattern of English fallbacks for newer strings
+      (see send_error_* above).
+    -->
+    <string name="collection_network_badge_paired" translatable="false">%1$s collection\nYour Dojo is on %2$s</string>
+    <string name="collection_network_badge_unpaired" translatable="false">%1$s collection\nYou are on %2$s</string>
+    <!-- #472: explorer routing when Tor is required -->
+    <string name="explorer_tor_required_title">Tor is required</string>
+    <string name="explorer_tor_required_off">Your wallet requires Tor (a paired Dojo or your Tor setting), but Tor is not running. The explorer will not load without Tor, so your network address is not exposed. Start Tor, or close this screen.</string>
+    <string name="explorer_tor_required_unsupported">Your wallet requires Tor, but this device\'s WebView cannot route through Tor. The explorer will not load here, so your network address is not exposed.</string>
+    <string name="explorer_tor_route_failed_title">Couldn\'t route through Tor</string>
+    <string name="explorer_tor_route_failed">The explorer could not be routed through Tor, so it will not load. Close this screen and try again.</string>
+    <string name="explorer_proxy_unsupported_optional">This device\'s WebView cannot use Tor. Continuing will load the explorer without Tor.</string>
+    <string name="explorer_continue_without_tor">Continue without Tor</string>
+    <string name="explorer_wait_for_tor">Wait for Tor</string>
+    <string name="explorer_close">Close</string>
+
+    <string name="network_block_explorer" translatable="false">Block Explorer</string>
+    <string name="explorer_status_checking" translatable="false">Checking…</string>
+    <string name="explorer_status_checking_elapsed" translatable="false">Checking… %1$ds</string>
+    <string name="explorer_status_unconfirmed" translatable="false">Could not confirm</string>
+    <string name="explorer_status_tap_to_retry" translatable="false">Tap to retry</string>
+    <string name="explorer_row_retry_description" translatable="false">Block Explorer, %1$s. Tap to retry</string>
+    <string name="explorer_status_tor_starting" translatable="false">Tor starting</string>
+    <string name="explorer_status_bound" translatable="false">Bound to %1$s</string>
+    <string name="explorer_status_third_party" translatable="false">Using %1$s</string>
+    <string name="explorer_status_none" translatable="false">No explorer published</string>
+    <string name="explorer_status_unreachable" translatable="false">Unreachable over Tor</string>
+    <string name="explorer_status_tor_required" translatable="false">Tor required</string>
+    <string name="explorer_choice_paired" translatable="false">Paired explorer</string>
+    <string name="explorer_choice_onion" translatable="false">mempool.onion</string>
+    <string name="explorer_choice_custom" translatable="false">Custom</string>
+    <string name="explorer_options_title" translatable="false">Explorer</string>
+    <string name="explorer_option_paired_subline" translatable="false">Your Dojo · onion</string>
+    <string name="explorer_option_onion_subline" translatable="false">%1$s · onion over Tor</string>
+    <string name="explorer_option_space_subline_tor" translatable="false">%1$s · website over Tor</string>
+    <string name="explorer_option_space_subline_off" translatable="false">%1$s · website, Tor off</string>
+    <string name="explorer_option_needs_tor" translatable="false">Needs Tor</string>
+    <string name="explorer_option_info" translatable="false">About this explorer</string>
+    <string name="explorer_option_selected" translatable="false">Selected</string>
+    <string name="explorer_info_paired" translatable="false">Your Dojo\'s own onion explorer. Lookups stay with your Dojo and travel over Tor.</string>
+    <string name="explorer_info_onion" translatable="false">%1$s\'s onion service, reached over Tor. Lookups go straight to %1$s without passing a Tor exit relay. %1$s will see which transaction or address you look up, and can connect the lookups you make in the same session.</string>
+    <string name="explorer_info_onion_address" translatable="false">Address: %1$s</string>
+    <string name="explorer_info_space" translatable="false">%1$s\'s public website, reached over Tor when Tor is on. A Tor exit relay and %1$s can see what you look up. Your IP address stays hidden. %1$s will see which transaction or address you look up, and can connect the lookups you make in the same session.</string>
+    <string name="explorer_info_space_off" translatable="false">%1$s\'s public website. Tor is off, so %1$s also sees your IP address. %1$s will see which transaction or address you look up, and can connect the lookups you make in the same session.</string>
+    <string name="explorer_info_custom" translatable="false">A clearnet custom explorer is a third party. Over Tor, an exit relay can see the lookup. An onion custom explorer stays end-to-end over Tor: the lookup does not pass an exit relay.</string>
+    <string name="explorer_advisory_dont_show" translatable="false">Don\'t show again for this option</string>
+    <string name="explorer_mempool_onion_base" translatable="false">This opens %1$s\'s onion service. Lookups go straight to %1$s without passing a Tor exit relay. %1$s will see which transaction or address you look up, and can connect the lookups you make in the same session.</string>
+    <string name="explorer_mempool_space_base" translatable="false">This opens %1$s\'s public website. %1$s will see which transaction or address you look up, and can connect the lookups you make in the same session.</string>
+    <string name="explorer_mempool_space_tor" translatable="false">This load goes over Tor. A Tor exit relay and %1$s can see what you look up. Your IP address stays hidden.</string>
+    <string name="explorer_custom_clearnet_tor" translatable="false">Your IP address stays hidden: this load goes over Tor. A Tor exit relay can see the lookup.</string>
+    <string name="explorer_custom_title" translatable="false">Custom block explorer</string>
+    <string name="explorer_custom_hint" translatable="false">Onion URL, e.g. http://xyz.onion/tx/{txid}</string>
+    <string name="explorer_custom_save" translatable="false">Save</string>
+    <string name="explorer_custom_empty" translatable="false">No URL entered</string>
+    <string name="explorer_custom_rejected" translatable="false">Enter the explorer address without a backslash or a username.</string>
+    <string name="explorer_open" translatable="false">Open in explorer</string>
+    <string name="explorer_unbound_title" translatable="false">No block explorer</string>
+    <string name="explorer_unbound_message" translatable="false">No explorer is published for this network. Nothing is sent to a third party unless you ask.</string>
+    <string name="explorer_use_third_party" translatable="false">Use %1$s</string>
+    <string name="explorer_analyze_externally" translatable="false">Analyze on %1$s</string>
+    <string name="explorer_analyze_action" translatable="false">Analyze externally</string>
+    <string name="explorer_analysis_base" translatable="false">This opens %1$s, a third party. It fetches the blockchain data from the %2$s API (third-party servers). %2$s learns which transaction you looked up, and can link lookups made in the same session.</string>
+    <string name="explorer_analysis_base_paired" translatable="false">This opens %1$s, a third party. It fetches the blockchain data from the %2$s API (third-party servers), bypassing your paired explorer. %2$s learns which transaction you looked up, and can link lookups made in the same session.</string>
+    <string name="explorer_analysis_direct" translatable="false">This load does not go over Tor, so %1$s and %2$s also see your IP address.</string>
+    <string name="explorer_third_party_title" translatable="false">Third party</string>
+    <string name="explorer_third_party_base" translatable="false">This opens a third party. %1$s learns which transaction or address you looked up, and can link lookups made in the same session.</string>
+    <string name="explorer_third_party_tor" translatable="false">Your IP address stays hidden: this load goes over Tor.</string>
+    <string name="explorer_third_party_direct" translatable="false">This load does not go over Tor, so %1$s also sees your IP address.</string>
+    <string name="explorer_third_party_unsent" translatable="false">Nothing is sent unless this load goes over Tor.</string>
+    <string name="explorer_third_party_guidance" translatable="false">The private option is a paired Dojo explorer. Pair a Community Dojo that publishes an explorer, or set Custom in Settings > Explorer.</string>
+    <string name="explorer_third_party_guidance_paired" translatable="false">The private option is your paired Dojo explorer. Switch to it in Settings > Explorer.</string>
+    <string name="explorer_third_party_continue" translatable="false">Continue</string>
 </resources>
