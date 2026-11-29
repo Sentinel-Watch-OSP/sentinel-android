@@ -1,204 +1,259 @@
-# Sentinel — Dojo Bay Edition
+# Sentinel
 
-A watch-only Bitcoin wallet for Android: track xpubs, addresses and cold-storage
-wallets, derive receive addresses on the go, and broadcast pre-signed
-transactions — entirely over Tor, paired exclusively with a Bitcoin Dojo you
-control (or one from the community directory; visit https://DojoBay.org for more info).
+Sentinel is a watch-only Bitcoin wallet for Android. You give it public
+information about a wallet (an XPUB, YPUB or ZPUB, or single addresses) and it
+shows you balances, transactions and fresh receive addresses. It does not keep
+private keys, so the wallets it watches cannot be spent from the phone, and
+losing the phone loses no coins.
 
-This is a community continuation, not a new project. Credit where it belongs:
+Two tools touch spending, and both keep that promise. Sentinel can compose
+**partially signed Bitcoin transactions (PSBTs)** for you to sign on another
+device, such as [Ashigaru](https://ashigaru.rs). It can also **sweep** a
+single private key, such as a paper wallet, into a wallet you watch. A swept
+key is used to sign that one transaction and is never stored.
 
-- **Samourai Wallet** — original Sentinel (code preserved in the [Samourai-Wallet GitHub org](https://github.com/Samourai-Wallet); their web domains were seized in 2024 and later hosted phishing — treat any samouraiwallet.* site as hostile)
-- [btcwrestle/sentinel-android](https://github.com/btcwrestle/sentinel-android) —
-  the Dojo Bay integration that gave the project its post-2024 purpose, and the
-  Dojo-or-nothing direction after upstream infrastructure was seized
-- fixes adopted from wanderingking072's fork (authored by @MightyMercurian)
-- **Dojo Bay** — the Dojo Bay logo on the Network screen, from https://dojobay.org/favicon.svg, MIT License, Copyright (c) 2026 The Dojo Bay contributors (notice in `app/src/main/assets/DojoBayLogo/NOTICE.txt`)
+It was written by Samourai and, since Samourai shut down in 2024, has been
+continued as an independent open-source project; see [Who made it](#who-made-it).
+The app still carries the Samourai-era package name (`com.samourai.sentinel`),
+because changing it would stop installs from V5.1.0 onwards upgrading in
+place; see [Upgrading](#upgrading).
 
-## Lineage
+Website: <https://sentinel.watch>
 
-Upstream Samourai Sentinel went dark in 2024. btcwrestle revived it as the Dojo
-Bay edition; this fork began at btcwrestle:master commit 36a7e27 ("Dojo
-onboarding, BIP84 default, UTXO labels, staging CI, and Network screen fixes",
-2026-09-06) and continues the maintenance arc here. Work flows back upstream
-via pull requests — our BIP-329 work was offered upstream (btcwrestle#5) and
-closed unmerged while upstream has been quiet since September 2026, so this
-repository is the live continuation as of November 2026. The histories share a
-common root; upstream holds nothing we lack.
+This repository is the complete source of the app. Signed releases are
+published on [GitHub
+Releases](https://github.com/Sentinel-Watch-OSP/sentinel-android/releases).
+[Obtainium](https://github.com/ImranR98/Obtainium) can install from that
+same source.
 
-## What this fork has done since the fork point
+## How it works
 
-| Area | Status |
+Sentinel derives addresses from the public keys you add and asks a backend
+which of them have been used. That backend is a **Dojo**: a Bitcoin node with
+an indexer and an API.
+
+**Sentinel needs a Dojo to work.** There is no central server. You have two
+choices:
+
+- **Run your own Dojo.** This is the private option: nobody else learns what
+  you watch.
+- **Use a community Dojo.** Other people run Dojos and list them on
+  [Dojo Bay](https://dojobay.org). Pick one there and pair with it.
+
+You pair Sentinel with a Dojo by scanning or pasting its pairing code.
+Sentinel bundles Tor, so it can reach a Dojo's onion address without a
+separate Tor app.
+
+What this means for trust, stated plainly:
+
+- **The Dojo sees what you watch.** Whoever runs it learns your public keys,
+  and therefore every address and balance in those wallets. Watching a wallet
+  through someone else's Dojo is a privacy decision, not a technical detail.
+- **The Dojo reports the chain.** Sentinel shows what the Dojo tells it. A
+  dishonest or broken Dojo can show a wrong balance; it cannot move funds,
+  because there is nothing to sign with.
+- **A few other servers, only for what they are for.** Fiat prices come from
+  the exchange you choose in Settings, the Dojo Bay directory is fetched over
+  Tor when you open the community picker, and a block explorer is contacted
+  only when you open a transaction in one. None of them is sent your public
+  keys.
+- **The phone holds your public keys and labels**, behind a PIN. Anyone who can
+  read the phone's storage can see what you hold, though not spend it.
+
+The old Samourai hosted endpoints were removed in 6.0. CI fails any change
+that reintroduces one.
+
+## Install
+
+Sentinel needs Android 7.0 or newer. It is distributed through
+[sentinel.watch](https://sentinel.watch/download), GitHub Releases, and
+Obtainium.
+
+1. **Obtainium (recommended).** [Obtainium](https://github.com/ImranR98/Obtainium)
+   installs apps straight from their GitHub releases and tells you when a new
+   one is out. Add this repository as an app source:
+
+   ```
+   https://github.com/Sentinel-Watch-OSP/sentinel-android
+   ```
+
+   Leave "Include prereleases" off unless you want a release-candidate build.
+   Release candidates are published as pre-releases of the same app, signed
+   with the same certificate, so they upgrade in place. Each release carries
+   exactly one APK, so no APK filter is needed.
+
+2. **By hand.** Download `Sentinel_VX.Y.Z_production.apk` from the
+   [website](https://sentinel.watch/download) or from the [latest GitHub
+   release](https://github.com/Sentinel-Watch-OSP/sentinel-android/releases/latest),
+   verify it (below), and open it on the phone. Android will ask you to allow
+   installs from the app you opened it with.
+
+Staging builds published as `v5.1.3-dojobay.N` were historical
+pre-releases. They are not production releases.
+
+## Verify the APK
+
+Every release attaches three files:
+
+| File | What it is |
 |---|---|
-| kmp-tor 2.x migration (in-process TorRuntime) | done (#2, #10) |
-| Tor watchdog: bounded auto-recovery from boot=0 wedges | done (#11, #14) |
-| Boltzmann entropy/linkability per tx | done (#7) |
-| Whirlpool autolabels: TX0/mix/remix detection | done (#40, #43) |
-| Bad Bank deduction + lineage propagation | done (phase 1 via #53; umbrella #46, phase 2 = #54) |
-| BIP-329 label management (import/export/edit/render) | done (#24; upstream offer btcwrestle#5) |
-| Dojo-or-nothing: dead Samourai API key + build plumbing removed | done (#22, #23) |
-| QR pairing payload guard, string extraction, directory name+flag | done (#25, #21, #17) |
-| Dependency bumps one-family-per-PR (okhttp, coroutines, hummingbird) | done (#28, #29, #30) |
-| Build deprecation sweep + CI modernization (checkout v5, setup-java v5, ubuntu-26) | done (#33, #59) |
-| minSdk 21 -> 23 (Android 5.0/5.1 dropped) | done (#60) |
-| minSdk 23 -> 24 (Android 6.0 dropped) | done (#236) |
-| Tag-triggered release pipeline (APK + SHA-256) | done (#39, #63, #65, #67) |
-| Ordered catch arms for escape-class errors (ApiNotConfigured et al.) | done, partial (#103, #125, #131) |
-| Live tx-facts row retired; Confirmation renamed Confirmations | done (#119, #127) |
-| Connection light GREEN only at full bootstrap; staged climb UX | done (#99, #134) |
-| Dojo boot gating: sync/websocket wait on boot=100 + SOCKS listener | done (#135 arc: #136-#139) |
-| Entropy kill switch (nothing displays pending the re-enable design) | done (#106) |
-| Bad Bank chips rendered in tx details and tx list | done (#55) |
-| Bip329Parser network classification unified with NetworkClassifier | done (#64) |
-| CancellationException de-laundered at BroadcastTx and ImportSegWitService | done (#129) |
-| Sensitive-data masking: logcat onion hostnames, shared-storage pairing payload | done (#96) |
-| Mid-sync tx-table flicker and "Sync interrupted." flash | done (#124, #132) |
-| Fork versioning identity and release line decided | done (#66) |
-| BBQr label import: Sparrow B$ frames accumulated, reassembled, imported | done (#70; #453, #454, #457) |
+| `Sentinel_VX.Y.Z_production.apk` | the app |
+| `SHA256SUMS` | the SHA-256 hash of the APK |
+| `SHA256SUMS.asc` | an OpenPGP signature over `SHA256SUMS` |
 
-## Currently open (backlog as of 2026-11-07, every line verified against the tracker)
+The signature is made with this key, published on the
+[Ubuntu keyserver](https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x01FEE827374CDE450791DC311077741E06A8C385).
+There is no `keys/` folder in this repository.
 
-- Bad Bank Tainted — mixed-input propagation, phase 2 of #46 — #54
-- Per-tx entropy re-enable, tiered: local <=5x5, am-i.exposed deep link for
-  wide rounds, boltzmann-rs port for 6x6-9x9 — #107
-- Tor connection streamline (dormancy wake, post-bootstrap onion latency) — #135
-- Dead-code sweep — sweep/ package, WebUtil stubs, send/PushTx trustedNode,
-  LBC/BFX constants — #79
-- 16 KB page-size for native libs (camera libs compliant; Tor leg pending
-  kmp-tor-resource#192; benign while sideloaded) — #20
-- Remaining on-device smoke debt: Dojo pairing/sync, websocket reconnect,
-  animated-UR scan — #36
-- Animated-UR label scan UX (minutes-long scans on small exports) — #71
-- Faster camera label import after 6.0: decoder, resolution, multi-QR, file
-  import — #455
-- Tx-facts destination: Route A retired, explorer button retained — #119
-- Fee defaults 1-4 s/vb unusable on congested mempool — #77
-- Analytics provider chooser (local-first, separate PR) — #8
-- OXT seen-backend successor when an API lands — #9
-- Vendored bitcoinj suite fails locally on Kali JDK (locale data; CI green) — #75
+```
+01FE E827 374C DE45 0791 DC31 1077 741E 06A8 C385
+```
 
-## Label engine
+In short, on a computer with GnuPG, in the folder holding all three files:
 
-Labels are a first-class subsystem:
+```
+gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys 01FEE827374CDE450791DC311077741E06A8C385
+gpg --fingerprint 01FEE827374CDE450791DC311077741E06A8C385
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c SHA256SUMS
+```
 
-- **Whirlpool autolabels** classify TX0/mix/remix transactions from account
-  identity alone — no explorer lookups, never implying anonymity gain.
-- **Bad Bank** pins the toxic change output ("badbank") of Whirlpool Tx0s and
-  propagates the label to descendant spends of wallet-derived UTXOs; the
-  mixed-input (Tainted) class is the queued next phase.
-- **BIP-329** is the storage format: import/export/edit/render with total
-  parser semantics (absent label = do not alter, empty = explicit clear,
-  cross-network refs rejected, origin and createdAt preserved).
-  Interoperability includes Sparrow, Ashigaru Desktop, and other BIP-329
-  wallets. A round-trip was verified against Sparrow in both directions.
-  Labels are privacy-sensitive metadata: stored locally only, network-scoped,
-  hidden under street mode.
+You want `Good signature` from the fingerprint above, and `OK` beside the APK.
 
-Manual and imported labels always win over automatic ones.
+The APK itself is signed with an Android signing certificate, the same one for
+every release since V5.1.0 (subject `CN=Wandering King 072`). Its SHA-256,
+which Obtainium and AppVerifier use, is:
 
-## Tor and Dojo behavior
+```
+79655c78081589e256d098f737d32b54788bff1ad1d8f66b131a6a5316d21894
+```
 
-- Embedded Tor runs in-process (kmp-tor 2.x TorRuntime) with a watchdog that
-  recovers boot=0 wedges: stop first, wipe tor state, rebuild, restart —
-  bounded, with a retryable error when the recovery budget is exhausted.
-- The connection light is GREEN only at boot=100 with a live SOCKS listener;
-  the post-ON climb renders as legible stage summaries on the Network screen
-  and during Dojo import.
-- The first sync round and websocket connect are gated on full bootstrap;
-  directory-fetch probe failures explain themselves in plain language with
-  one auto-retry.
-- Directory and Dojo traffic goes only through the app's SOCKS proxy to onion
-  services; the Dojo Bay directory itself is an onion service. No clearnet
-  Samourai endpoints are contacted. Sentinel never holds your private keys.
+Check it with `apksigner verify --print-certs Sentinel_VX.Y.Z_production.apk`, or on the
+phone with AppVerifier, which shows it as
+`79:65:5C:78:08:15:89:E2:56:D0:98:F7:37:D3:2B:54:78:8B:FF:1A:D1:D8:F6:6B:13:1A:6A:53:16:D2:18:94`.
 
-### Block Explorer stays on Checking… or Unreachable
+[`docs/verifying.md`](docs/verifying.md) explains each step, what the warnings
+mean, and both certificate checks in full.
 
-Tor and the Dojo row can be green while the Block Explorer check is still
-running, or after it has failed. The check uses the current Tor session.
+Two limits worth knowing:
 
-If the Network screen's Block Explorer row stays on "Checking…" or shows
-"Unreachable over Tor" while Tor and the Dojo are green, tap that row to
-retry. If it persists, turn Tor off and on again on the Network screen.
-Re-pairing the Dojo is not normally needed. If it still persists, collect
-`adb logcat -s ExplorerProbe` and open an issue. A release build logs one
-line per finished probe: outcome, HTTP status or failure name, and
-elapsed time, with no explorer address. A debug build also logs the
-shortened host.
+- The key belongs to wanderingking072 and has signed every release since
+  V5.1.0. Its user ID is `WanderingKing072`; an older `samourai.is` user ID
+  shows as revoked, which is expected. **Check the fingerprint, not the
+  name.** It is published here, on the website, and in every release.
+- A signed release APK will never have the same SHA-256 as an APK you
+  build yourself, because your build is unsigned (or signed with a
+  different key). To check that a release was built from the tagged
+  source, build the unsigned production release APK and compare it with
+  `apksigcopier compare`, as [`docs/verifying.md`](docs/verifying.md)
+  describes. A mismatch can come from the JDK or the build environment,
+  so it is not by itself proof of tampering.
 
-## Releases
+## Upgrading
 
-Push a `v*` tag. Do not edit `versionName` or `versionCode` by hand.
-`v5.1.3-dojobay.N` builds the staging release variant, sets `versionName`
-to `5.1.3-dojobay.N` (the tag with the leading `v` removed), signs the APK,
-and attaches that APK plus `SHA256SUMS.txt` to the GitHub Release.
+Android only installs an app over an existing one when both are signed with
+the same certificate. That decides how you upgrade, and it is also a useful
+check in itself.
 
-`versionCode` is packed from the tag so each later `N` installs as an update,
-and it never drops below the staging versionCode already shipped (57):
+Before any upgrade, export a backup from Settings, as the app's data is the
+only copy of your labels and wallet list.
 
-    major * 10000000 + minor * 100000 + patch * 1000 + sequence
+**From V5.1.0 or later:** install over the existing app. Every release since
+V5.1.0 is signed with the same certificate, so Android upgrades it in place and
+keeps your data.
 
-`sequence` is the fourth number (`N` in `dojobay.N`) and must stay at or
-below 999. `v5.1.3-dojobay.5` is versionCode `50103005`. The scheme is
-commented in `app/build.gradle`.
+**From a Samourai-era build (anything before V5.1.0):** you must uninstall
+first. Samourai signed those builds with a different key, which this project
+does not have, so Android will refuse to install over them. To move across:
 
-A tag with a pre-release suffix — a hyphen after the version numbers,
-including `-dojobay.` — is a GitHub pre-release. A tag with no suffix is a
-full release. The release body is GitHub's generated notes since the
-previous tag. If `release-notes/<tag>.md` is in the tagged commit, that
-file is placed at the top. See `release-notes/README.md`.
+1. In the old Sentinel, export a backup from Settings and keep its passphrase.
+   Note your Dojo pairing details too.
+2. Uninstall the old Sentinel.
+3. Install the new APK, after [verifying it](#verify-the-apk).
+4. Import the backup, and pair with a Dojo again if the backup did not bring
+   the pairing across.
 
-Branch and local builds keep the checked-in version name plus a short git
-revision, and they are not published. The release variant is minified with
-R8. It installs as **Sentinel Beta** (`com.samourai.sentinel.staging`) and
-coexists with a production Sentinel install.
+This is the one case where uninstalling is right. Upgrading from V5.1.0 or
+later, a signature error means the file is not what it claims to be: stop and
+[verify it](#verify-the-apk) rather than uninstalling.
 
-The staging debug APK is still built for internal testing and uploaded as
-an Actions artifact. It is not attached to Releases.
+## Build from source
 
-The first install signed by the release certificate cannot replace a
-package signed by a different certificate. Uninstall that package once;
-later tags update in place.
+Requirements: JDK 17 or newer (CI uses JDK 21), and the Android SDK with
+platform 35. Android Studio brings both. The Gradle wrapper fetches the right
+Gradle (8.14.3) itself.
 
-### Release signing secrets
+```
+git clone https://github.com/Sentinel-Watch-OSP/sentinel-android.git
+cd sentinel-android
+./gradlew assembleProductionDebug
+```
 
-Tag builds read these Actions repository secrets
-(Settings → Secrets and variables → Actions). Do not commit the keystore.
+The APK lands in `app/build/outputs/apk/production/debug/`.
 
-| Secret | Value |
-|---|---|
-| `ANDROID_RELEASE_KEYSTORE_BASE64` | Base64 of the release keystore (PKCS12 or JKS), one line |
-| `ANDROID_RELEASE_STORE_PASSWORD` | Keystore store password |
-| `ANDROID_RELEASE_KEY_ALIAS` | Key alias inside the keystore |
-| `ANDROID_RELEASE_KEY_PASSWORD` | Key password (same as the store password for PKCS12) |
+There are two product flavors:
 
-Encode the keystore with `base64 < release.keystore | tr -d '\n'`. The workflow
-decodes it to a temp file and points Gradle at it with `CI_RELEASE_KEYSTORE`.
-Debug artifacts still use `ANDROID_DEBUG_KEYSTORE_BASE64`.
+- `production` is Sentinel, package `com.samourai.sentinel`. This is the one
+  that is released.
+- `staging` is **Sentinel Beta**, package `com.samourai.sentinel.staging`, so
+  a local or staging build can sit beside a real install on the same phone.
 
-A local release build does not need those secrets. With `CI_RELEASE_KEYSTORE`,
-`ANDROID_RELEASE_STORE_PASSWORD`, `ANDROID_RELEASE_KEY_ALIAS`, and
-`ANDROID_RELEASE_KEY_PASSWORD` unset, Gradle writes an unsigned APK.
+Unit tests run with `./gradlew testProductionDebugUnitTest`. CI also runs the
+staging unit tests and the hummingbird tests.
 
-## For testers
+The app needs Android 7.0 or newer (`minSdk` 24). Android 5.x and 6.x were
+dropped in 6.0. The camera library that supports phones with 16 KB memory
+pages (CameraX 1.5) needs Android 6.0, and the per-host certificate checks
+used over Tor need Android 7.0.
 
-Install the APK from the
-[Releases](https://github.com/tetragrammalol/sentinel-android-dojobay/releases)
-page. That file is the signed staging release build.
+### No API key is needed
 
-Build the same variant locally:
+Earlier versions carried a `samourai.api` file asking builders to request a
+key from Samourai's support address, which no longer exists. Since 6.0 that
+file, the build fields that read it and the code paths for Samourai's hosted
+servers are gone, and CI fails any change that reintroduces a Samourai
+endpoint. The only API key Sentinel uses is your Dojo's, which arrives in the
+pairing code and is never part of the build.
 
-    ./gradlew :app:assembleStagingRelease
+### Release builds
 
-The debug variant is for development. CI keeps it as an artifact on the
-[build-staging-apk](https://github.com/tetragrammalol/sentinel-android-dojobay/actions)
-workflow, not on the Releases page:
+Release APKs are signed with a key that is not in this repository, so a
+release build from your machine will be signed differently and cannot be
+installed over an official one. That is Android working as intended.
 
-    ./gradlew :app:assembleStagingDebug
+## Who made it
 
-Requires a JDK 25+ compatible toolchain (Room runs via KSP; kapt is gone).
-minSdk is 24 (Android 7.0+).
+Most of this repository's history is Samourai's. Their developers wrote
+Sentinel and maintained it until 2021, and every one of those commits is kept
+here.
 
-## Disclaimer
+Since 2024, what the commit history shows is:
 
-Experimental community software, provided as-is, with no affiliation to
-Samourai Technologies or Dojo Bay operators. Read the code; that is the point
-of a wallet like this.
+- **wanderingking072 (Wandering King)** restarted the project in 2024 and
+  made the releases from V5.1.0 to V5.2.0.
+- **tetragrammalol** wrote most of 6.0, developed on a fork and merged
+  here with its history intact. That covers the Tor rework, label
+  management (BIP-329, UTXO labels, Whirlpool and Bad Bank auto-labels),
+  removal of Samourai's servers, and a long run of crash and sync fixes.
+- **btcwrestle** contributed the community Dojo (Dojo Bay) picker, the Dojo
+  pairing credentials viewer, the Dojo balance and data-loss fixes, and the
+  build move from kapt to KSP.
+- **MightyMercurian** contributed stability fixes: a null-safety crash,
+  blocking calls on the main thread, coroutine scopes and logging (#6 to #9).
+- **ottosch** added labels for testnet addresses (#11).
+
+The commit history is the full record of who did what. Pull request and issue
+numbers from earlier 6.0 work appear in many commit messages as plain `#N`.
+In this repository those numbers point at different items.
+
+## Contributing and license
+
+[CONTRIBUTING.md](CONTRIBUTING.md) covers setting up, branches, tests and pull
+requests. Work goes to `develop`. Report security problems privately, as
+[SECURITY.md](SECURITY.md) explains, not in a public issue. This repository
+has private vulnerability reporting turned on. Support is through GitHub
+issues only.
+
+Sentinel is released into the public domain under the
+[Unlicense](LICENSE). The bundled libraries (`bitcoinj`, `extlibj` and others)
+keep their own licenses, which sit in their folders.
