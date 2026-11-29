@@ -6,11 +6,11 @@ shows you balances, transactions and fresh receive addresses. It does not keep
 private keys, so the wallets it watches cannot be spent from the phone, and
 losing the phone loses no coins.
 
-Two tools touch spending, and both keep that promise. Sentinel can compose
-**partially signed Bitcoin transactions (PSBTs)** for you to sign on another
-device, such as [Ashigaru](https://ashigaru.rs). It can also **sweep** a
-single private key, such as a paper wallet, into a wallet you watch. A swept
-key is used to sign that one transaction and is never stored.
+Sentinel can still help you spend. It can compose **partially signed
+Bitcoin transactions (PSBTs)** for you to sign on another device, such as
+[Ashigaru](https://ashigaru.rs). It can also **sweep** a single private key,
+such as a paper wallet, into a wallet you watch. A swept key is used to sign
+that one transaction and is never stored.
 
 It was written by Samourai and, since Samourai shut down in 2024, has been
 continued as an independent open-source project; see [Who made it](#who-made-it).
@@ -235,6 +235,12 @@ Since 2024, what the commit history shows is:
   here with its history intact. That covers the Tor rework, label
   management (BIP-329, UTXO labels, Whirlpool and Bad Bank auto-labels),
   removal of Samourai's servers, and a long run of crash and sync fixes.
+- **maxtannahill (Max Tannahill)** moved the project into this organization
+  and worked on 6.0: signature checks for Dojo Bay listings (BIP47) and
+  pairing safeguards for community Dojos, Tor updates up to 0.4.9.16 with
+  masked debug logs, PIN and restore fixes, limits on untrusted PSBT and paste
+  input, merging backup imports, a BouncyCastle security update, and the
+  verification guide, security policy and issue templates.
 - **btcwrestle** contributed the community Dojo (Dojo Bay) picker, the Dojo
   pairing credentials viewer, the Dojo balance and data-loss fixes, and the
   build move from kapt to KSP.
