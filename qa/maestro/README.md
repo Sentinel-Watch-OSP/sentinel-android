@@ -1,8 +1,8 @@
 # Sentinel Android – Maestro suite
 
-Scripted UI checks for Sentinel Android (DojoBay fork), one flow per **M** case in
-`../TEST_PLAN_6.0.md`. Built against `com.samourai.sentinel.staging` 5.1.3-dojobay.4 (commit 8cfb74d)
-and last run in full against v5.1.3-dojobay.6 (tag commit 0385bc2c), testnet4, paired to a Dojo over Tor.
+Scripted UI checks for Sentinel Android, one flow per **M** case in
+`../TEST_PLAN_6.0.md`. Built for `com.samourai.sentinel.staging` on testnet4, paired
+to a Dojo over Tor. Some flows still encode pre-6.0.0 UI labels; see `../README.md`.
 
 **The suite never broadcasts, never changes the Dojo pairing or the app PIN, never taps
 "Erase all Sentinel data", and only creates and deletes throwaway `MaestroT*` collections.**
@@ -51,8 +51,8 @@ Edit flows in `gen/flows_*.py`, then `python3 gen/build.py`. Don't hand-edit `fl
    ```
    (`SENTINEL_QA_HOME`, `HELPER_PY`, `QR_PY`, `GRPC_STUB_DIR`, `GRPC_ADDR`, `HELPER_PORT` override the defaults.)
 5. **App state** expected by the flows: the app is installed, a PIN is set, it is paired to a
-   testnet Dojo, and it has an imported collection **My Wallet** (from the Dojo/Samourai backup,
-   with Deposit/Premix/Postmix/Badbank tabs and some UTXOs) and a watch-only collection **Cold Storage**
+   testnet Dojo, and it has an imported collection **My Wallet** (from a watch-only pairing
+   import, with Deposit/Premix/Postmix/Badbank tabs and some UTXOs) and a watch-only collection **Cold Storage**
    with **two keys** and a balance. Scramble PIN on. USD.
 6. **Secrets file**, `chmod 600`, default `$SENTINEL_QA_HOME/secret/sentinel.env` (`~/.sentinel-qa/secret/sentinel.env`)
    (override with `SENTINEL_SECRETS_FILE`):
@@ -137,17 +137,19 @@ Env vars the flows see: `APP_ID`, `HELPER`, `MAESTRO_SENTINEL_PIN`, and everythi
 ## Coverage
 
 113 plan cases are marked M. **85 have a flow**; 28 are not automated (below). Extras:
-`00-SETUP`, `ZZ-RESTORE` (setup/teardown), `COL-12b` (whitespace variant of COL-12). Total 88 flows.
+`00-SETUP`, `ZZ-RESTORE` (setup/teardown), `COL-12b` (whitespace variant of COL-12),
+and `PIN-18` (changes the PIN; run it alone). Total 89 flows.
 Tags: `smoke` (25 flows), `p0/p1/p2`, area tags, `known` (expected to fail because of a known
 issue), `known-fixed` (regression checks for fixed issues), `slow`.
 
-Covered: PIN-03/04/05/06/09/10/11/16/17 · SYNC-01/03/04/06/09/10/11/13/14/15/17/18 ·
+Covered: PIN-03/04/05/06/09/10/11/16/17/18 · SYNC-01/03/04/06/09/10/11/13/14/15/17/18 ·
 TOR-01/03 · TOOL-01/04 · BC-05/06/09 · RCV-01/04/05/06/07/08/09/10 · PAIR-07/08 ·
 UTXO-01/02/03/04/05/07 · SEND-01/02/04/05/06/07/08/09/10/11/13/16/17/18 · PSBT-02/03 ·
 ROB-07/11 · SET-01/05/06/12/15 · COL-01..09/11/12/14..19/24.
 
-Expected failures (tagged `known`): BC-09, UTXO-05, PIN-17 (N4), COL-12b (N9). SYNC-06 was `known` on
-8cfb74d; the tag was dropped after it passed on v5.1.3-dojobay.6 and dojobay.8. See `../README.md` for the full list of failures to expect.
+Expected failures tagged `known` in this tree: BC-09, UTXO-05, PIN-17, COL-12b.
+See `../README.md` for the full list of failures to expect, including flows that
+still assert pre-6.0.0 labels.
 
 Not automated, and why:
 | Cases | Reason |
