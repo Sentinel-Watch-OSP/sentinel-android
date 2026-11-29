@@ -13,11 +13,9 @@ There are two independent checks, and they answer different questions:
    as every earlier Sentinel. It can be checked on a computer with `apksigner`
    or on the phone with AppVerifier.
 
-Neither proves the APK was built from the published source. Independent clean
-builds of the unsigned production APK from this source have matched
-byte-for-byte with the project's documented toolchain, but we have not yet
-published a complete, user-facing reproducible-build procedure for the signed
-release APK. Treat that remaining gap as known, not an oversight.
+Neither proves the APK was built from the published source. The SHA-256 of a
+signed APK will not match an unsigned rebuild. To compare them, follow
+[Reproducible builds](#reproducible-builds) below.
 
 ## What you need
 
@@ -229,3 +227,27 @@ step 4; the certificate SHA-256 must be the same value given above.
 The APK file names on older releases keep their original names (for example
 `Sentinel_V5.1.2_production.apk`), because renaming a published file would
 break existing download links and Obtainium sources.
+
+## Reproducible builds
+
+The official APK is signed, so its SHA-256 will not match a build from your
+machine. To check that the release was built from the tagged source, build an
+unsigned production release APK and compare the two with
+[apksigcopier](https://github.com/obfusk/apksigcopier).
+
+Leave the release-signing environment variables unset (`CI_RELEASE_KEYSTORE`,
+`ANDROID_RELEASE_STORE_PASSWORD`, `ANDROID_RELEASE_KEY_ALIAS` and
+`ANDROID_RELEASE_KEY_PASSWORD`), so Gradle writes an unsigned APK. Pass the
+version name without the leading `V`:
+
+```
+git checkout VX.Y.Z
+./gradlew :app:assembleProductionRelease -Psentinel.versionName=X.Y.Z
+apksigcopier compare Sentinel_VX.Y.Z_production.apk app/build/outputs/apk/production/release/app-production-release-unsigned.apk
+```
+
+No output and exit code 0 means the APKs match apart from the signature.
+
+Use the same toolchain CI uses: Temurin JDK 21.0.8+9, the Gradle wrapper
+(8.14.3), and Android SDK platform 35. A mismatch can come from a different
+JDK or build environment; it is not by itself proof of tampering.

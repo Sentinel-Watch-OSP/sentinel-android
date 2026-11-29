@@ -1,6 +1,6 @@
 # Sentinel Android QA
 
-QA tooling for the DojoBay fork: the 6.0 test plan and a [Maestro](https://maestro.mobile.dev) UI
+QA tooling for Sentinel: the 6.0 test plan and a [Maestro](https://maestro.mobile.dev) UI
 suite that automates the plan's repeatable cases. **Nothing here is part of the app build.** Gradle
 doesn't read this folder and no app code depends on it.
 
@@ -20,7 +20,7 @@ qa/
     run.sh                  one Maestro session -> runs/<timestamp>-<label>/ (scrubbed, chmod 700)
     run_batches.sh          the whole suite (or a list) in batches of 6, one session per batch
     config.yaml             generated: flow order
-    flows/<ID>.yaml         generated: 88 flows, one per plan ID (+ 00-SETUP, ZZ-RESTORE, COL-12b)
+    flows/<ID>.yaml         generated: 89 flows, one per plan ID (+ 00-SETUP, ZZ-RESTORE, COL-12b, PIN-18)
     subflows/               unlock, home, lock, navigation, test-collection helpers, restore_baseline
     gen/                    flows_a..d.py (flow definitions) + build.py (writes flows/ and config.yaml)
     scripts/                helper.py (clipboard/QR/timestamp helper over the emulator gRPC), js/,
@@ -79,15 +79,17 @@ starts a fresh Maestro session for every 6 flows (`-b 6`, the default), which ke
 600 s with KVM. Use `-b 3` on a software-only emulator (`-accel off`). Rerun a failed flow once in its
 own batch before calling it a real failure.
 
-Timings from the v5.1.3-dojobay.6 run (KVM, batches of 6): 13–171 s per flow, about 2¼ h for the
-84 distinct flows. Without KVM, expect 3–4 h or more and more link drops.
+A full run on a KVM-accelerated emulator, in batches of 6, has taken about 2¼ hours
+(13–171 s per flow). Without KVM, expect 3–4 hours or more and more link drops.
 
 ## Known suite issues
 
-- **Flaky / flow-side failures:** `RCV-06` (amountSAT "12,345" assertion), `RCV-08` (key dropdown element),
-  `SEND-04` (compose button state), `SYNC-09` (bottom-nav Send still visible). These fail the same way
-  on 8cfb74d and on v5.1.3-dojobay.6, on both a software-only and a KVM emulator, so treat them as
-  suite problems until someone fixes the flows.
+- **Some flows still assert pre-6.0.0 labels.** `TOR-01` expects the Dojo row to say
+  **Enabled**. In 6.0.0 a reachable Dojo shows **Connected**. Treat that assertion
+  failure as a suite update that is still needed, not as a regression in the app.
+- **`PIN-18` changes the app PIN.** A midway failure can leave the app PIN-less or
+  on a throwaway PIN; `restore_baseline` does not restore the PIN. Run `PIN-18` in
+  its own batch, and restore the fixture PIN by hand if it fails.
 - **S1 (fixed 2026-10-31): settings left wrong after `ZZ-RESTORE`.** `restore_baseline` used
   `checkbox rightOf: {title}`, which matches *any* checkbox to the right of the title (e.g. User PIN's),
   so it left Scramble PIN off, Street mode on, Hide fiat on and the fiat rate cleared. It now matches
@@ -101,28 +103,25 @@ Timings from the v5.1.3-dojobay.6 run (KVM, batches of 6): 13–171 s per flow, 
 - **Clipboard and QR flows need the emulator gRPC** (`-grpc 8554` and `scripts/helper.py`); they fail on
   a real device. Everything else works on a device.
 
-## Expected failures (as of v5.1.3-dojobay.6, tag commit 0385bc2c; re-baselined on dojobay.8)
+## Expected failures
 
-Last full run (smoke set of 25, then the other 61; `00-SETUP` and `ZZ-RESTORE` run in both, 84 distinct
-flows): **56 pass, 25 fail, 4 expected-fail, 1 unexpected pass**.
-
-Re-baseline on v5.1.3-dojobay.8 (2026-11-01): `SYNC-06` passed on .8 and is no longer tagged `known`
-(it was an unexpected pass from .6). `SET-01` stays a failure (#340) until #352 is in a build.
+The notes below describe the suite as it stands in this tree, not a scored run
+against a particular pre-release. Re-check them when you run the suite against
+the commit you are testing. Several flows still encode older UI assumptions.
 
 | Flows | Why |
 |---|---|
-| `BC-09`, `UTXO-05`, `PIN-17`, `COL-12b` | Tagged `known`: open app issues kept as regression cases (expected-fail) |
-| `SET-01` | App bug #340 (Export Sentinel Backup shows no options) |
-| `SYNC-09`, `RCV-06`, `RCV-08`, `SEND-04` | Flaky / flow-side (above) |
-| `SYNC-04`, `UTXO-03`, `SEND-07`, `SEND-16` | Same failure on 8cfb74d (pre-existing; SEND-07: no dust guard for a 300-sat output; SEND-16: available amount doesn't change when switching Cold Storage keys) |
-| `UTXO-07` | Pre-existing: `res/menu/utxo_menu.xml` is never inflated, so the filter action isn't in the toolbar |
+| `TOR-01` | Flow still expects Dojo status **Enabled**; 6.0.0 shows **Connected** |
+| `BC-09`, `UTXO-05`, `PIN-17`, `COL-12b` | Tagged `known` in the suite (expected-fail). Confirm against the current app when you run them. |
+| `SYNC-09`, `RCV-06`, `RCV-08`, `SEND-04` | Assertions written against an older UI; confirm on the device before treating a failure as an app bug |
+| `SYNC-04`, `UTXO-03`, `SEND-07`, `SEND-16` | Pre-existing or intermittent: SEND-07 has no dust guard for a 300-sat output; SEND-16 may not change the available amount when switching Cold Storage keys |
+| `UTXO-07` | `res/menu/utxo_menu.xml` is never inflated, so the filter action is not in the toolbar |
 | `PAIR-08`, `COL-03`, `COL-04` + `COL-15`, `COL-16`, `COL-19`, `COL-24`, `RCV-10`, `COL-18` | Collection-list selector problem (above) and its knock-ons |
-| `SYNC-14` | Known fiat issue: the exchange-rate fetch fails, so the EUR rate never shows |
+| `SYNC-14` | Can fail when the exchange-rate fetch does not return a EUR rate (environment) |
 | `COL-06`, `PIN-06`, `SET-06` | Need a manual look; not claimed as app bugs |
 | `ZZ-RESTORE` | Fails on "Blocked is not visible" when an earlier flow leaves a UTXO blocked; unblock it by hand |
-| `ROB-11` | Double-tapping Compose stacked two Unsigned Transaction screens (probable app bug, not yet confirmed on an older build) |
-
-Regression checks that pass on .6: #287 (failed sync wiping UTXOs), #305 (fee tiers), #337 (launch crash).
+| `ROB-11` | Double-tapping Compose can stack two Unsigned Transaction screens |
+| `PIN-18` | Changes the PIN (see above). A midway failure needs a manual PIN restore |
 
 ## Safety rules
 
