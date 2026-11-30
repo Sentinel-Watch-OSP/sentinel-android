@@ -232,22 +232,58 @@ break existing download links and Obtainium sources.
 
 The official APK is signed, so its SHA-256 will not match a build from your
 machine. To check that the release was built from the tagged source, build an
-unsigned production release APK and compare the two with
-[apksigcopier](https://github.com/obfusk/apksigcopier).
+unsigned production release APK, sign it with a throwaway key, and compare the
+two with [apksigcopier](https://github.com/obfusk/apksigcopier).
+
+Work in a full clone of this repository, not a git worktree. The Android
+Gradle Plugin records the build commit in
+`META-INF/version-control-info.textproto`; a worktree can make it write
+`NO_VALID_GIT_FOUND` instead, which changes the APK. Check out the release
+tag. For V6.0.0 that is `de04d1d51d242e41610fb67e68b657fc6416ab2a`. You can
+read the commit from the official APK:
+
+```
+unzip -p Sentinel_VX.Y.Z_production.apk META-INF/version-control-info.textproto
+```
 
 Leave the release-signing environment variables unset (`CI_RELEASE_KEYSTORE`,
 `ANDROID_RELEASE_STORE_PASSWORD`, `ANDROID_RELEASE_KEY_ALIAS` and
-`ANDROID_RELEASE_KEY_PASSWORD`), so Gradle writes an unsigned APK. Pass the
-version name without the leading `V`:
+`ANDROID_RELEASE_KEY_PASSWORD`), so Gradle writes an unsigned APK. Use the
+same toolchain CI uses: Temurin JDK 21.0.8+9, the Gradle wrapper (8.14.3),
+Android SDK platform 35, and build-tools 35.0.0. Put that build-tools
+directory on your `PATH` so both `apksigner` and apksigcopier use it;
+build-tools 34.0.0 pads the APK differently. Pass the version name without
+the leading `V`:
 
 ```
+export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
 git checkout VX.Y.Z
-./gradlew :app:assembleProductionRelease -Psentinel.versionName=X.Y.Z
-apksigcopier compare Sentinel_VX.Y.Z_production.apk app/build/outputs/apk/production/release/app-production-release-unsigned.apk
+unset CI_RELEASE_KEYSTORE ANDROID_RELEASE_STORE_PASSWORD ANDROID_RELEASE_KEY_ALIAS ANDROID_RELEASE_KEY_PASSWORD
+./gradlew :app:assembleProductionRelease -Psentinel.versionName=X.Y.Z --no-daemon
 ```
 
-No output and exit code 0 means the APKs match apart from the signature.
+The output is
+`app/build/outputs/apk/production/release/app-production-release-unsigned.apk`.
 
-Use the same toolchain CI uses: Temurin JDK 21.0.8+9, the Gradle wrapper
-(8.14.3), and Android SDK platform 35. A mismatch can come from a different
-JDK or build environment; it is not by itself proof of tampering.
+Do not compare that unsigned APK with the official one directly.
+`apksigcopier compare` fails with `Missing META-INF/MANIFEST.MF`.
+`apksigcopier compare --unsigned` fails with a v3 `CHUNKED_SHA256` digest
+mismatch, because the release was signed with apksigner without
+`--alignment-preserved`, so some file positions inside the APK shift. The
+contents are the same.
+
+Sign the unsigned build with a throwaway key and the same apksigner options
+(v1, v2 and v3 enabled, no `--alignment-preserved`), then compare:
+
+```
+keytool -genkeypair -keystore throwaway.jks -storepass throwaway -keypass throwaway -alias key0 -keyalg RSA -keysize 2048 -validity 10000 -dname CN=throwaway -noprompt
+apksigner sign --ks throwaway.jks --ks-pass pass:throwaway --ks-key-alias key0 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out throwaway-signed.apk app/build/outputs/apk/production/release/app-production-release-unsigned.apk
+apksigcopier compare Sentinel_VX.Y.Z_production.apk throwaway-signed.apk
+```
+
+No output and exit code 0 means the APKs match apart from the signature. On
+V6.0.0 this check matched all 1,330 content entries; only the signature files
+differed.
+
+A mismatch can come from a different JDK or build environment; it is not by
+itself proof of tampering. Delete `throwaway.jks` when you are done.

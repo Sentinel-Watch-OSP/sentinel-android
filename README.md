@@ -144,8 +144,8 @@ Two limits worth knowing:
 - A signed release APK will never have the same SHA-256 as an APK you
   build yourself, because your build is unsigned (or signed with a
   different key). To check that a release was built from the tagged
-  source, build the unsigned production release APK and compare it with
-  `apksigcopier compare`, as [`docs/verifying.md`](docs/verifying.md)
+  source, build the unsigned production release APK, sign it with a
+  throwaway key, and compare as [`docs/verifying.md`](docs/verifying.md)
   describes. A mismatch can come from the JDK or the build environment,
   so it is not by itself proof of tampering.
 
