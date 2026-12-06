@@ -448,6 +448,54 @@
 
             </View>
 
+            <!-- The Electrum server Deep Scan uses: the Dojo's, or the user's own. Tap to edit. -->
+            <LinearLayout
+                android:id="@+id/network_electrum_layout"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginVertical="12dp"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingEnd="16dp">
+
+                <ImageView
+                    android:id="@+id/network_electrum_status_icon"
+                    android:layout_width="64dp"
+                    android:layout_height="wrap_content"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/circle_shape"
+                    app:tint="@color/disabledRed" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/electrum_row_title"
+                        android:textColor="@color/white"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/network_electrum_status"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#A95F5F5F">
+
+            </View>
+
             <!-- Which Dojo Bay the Community Dojos list reads. Tap to edit. -->
             <LinearLayout
                 android:id="@+id/network_directory_layout"

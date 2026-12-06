@@ -31,6 +31,7 @@ import com.samourai.sentinel.tor.EnumTorState
 import com.samourai.sentinel.tor.SentinelTorManager
 import com.samourai.sentinel.ui.SentinelActivity
 import com.samourai.sentinel.ui.dojo.PubKeyRescanner
+import com.samourai.sentinel.ui.electrum.DeepScanFlow
 import com.samourai.sentinel.ui.fragments.AddNewPubKeyBottomSheet
 import com.samourai.sentinel.ui.fragments.QRBottomSheetDialog
 import com.samourai.sentinel.ui.home.HomeActivity
@@ -424,6 +425,9 @@ class CollectionEditActivity : SentinelActivity() {
                     add("Edit" to { edit(pubKeyModel, i) })
                 add("View Master Fingerprint" to { editFingerprint(pubKeyModel, i) })
                 add(getString(R.string.rescan_xpub_title) to { confirmRescan(pubKeyModel) })
+                // A loose address has no chains to walk.
+                if (pubKeyModel.type != null && pubKeyModel.type != AddressTypes.ADDRESS)
+                    add(getString(R.string.deep_scan_title) to { DeepScanFlow.start(this@CollectionEditActivity, pubKeyModel) })
                 add("Delete" to { delete(i, pubKeyModel) })
             }
             MaterialAlertDialogBuilder(this)

@@ -467,6 +467,50 @@
       project's existing pattern of English fallbacks for newer strings (see
       dojo_pairing_details above).
     -->
+    <!-- Electrum server (Settings, Network) -->
+    <string name="electrum_row_title" translatable="false">Electrum server</string>
+    <string name="electrum_row_from_dojo" translatable="false">From your Dojo: %1$s</string>
+    <string name="electrum_row_custom" translatable="false">Custom: %1$s</string>
+    <string name="electrum_row_none" translatable="false">None. Your Dojo does not publish one. Tap to add your own.</string>
+    <string name="electrum_row_unpaired" translatable="false">None. Pair a Dojo or tap to add your own.</string>
+    <string name="electrum_editor_message" translatable="false">Used for Deep Scan, always over Tor. Leave empty to use the server your Dojo publishes, if it has one.
+
+Accepted forms: tcp://host:port, ssl://host:port, or host:port.</string>
+    <string name="electrum_editor_hint" translatable="false">tcp://example.onion:50001</string>
+    <string name="electrum_editor_invalid" translatable="false">That is not an Electrum server address. Try tcp://host:port or ssl://host:port.</string>
+    <string name="electrum_editor_save" translatable="false">Save</string>
+    <string name="electrum_editor_use_dojo" translatable="false">Use Dojo\'s</string>
+    <!-- Deep Scan -->
+    <string name="deep_scan_title" translatable="false">Deep Scan</string>
+    <string name="deep_scan_no_chains" translatable="false">Deep Scan looks through the addresses of an xpub, ypub or zpub. A single address has none to look through.</string>
+    <string name="deep_scan_no_server" translatable="false">There is no Electrum server to scan with. Your Dojo does not publish one. You can add your own in Settings, Network, Electrum server.</string>
+    <string name="deep_scan_checking_dojo" translatable="false">Asking your Dojo for its Electrum server…</string>
+    <string name="deep_scan_confirm_message" translatable="false">Sentinel works out this key\'s addresses on your phone and asks the Electrum server at %1$s about each one, over Tor. The server never sees the key itself, but it can link the addresses it is asked about as one wallet, unused ones included.
+
+Stop after this many unused addresses in a row:</string>
+    <string name="deep_scan_gap_option" translatable="false">%1$d addresses</string>
+    <string name="deep_scan_start" translatable="false">Scan</string>
+    <string name="deep_scan_connecting" translatable="false">Connecting to the Electrum server over Tor…</string>
+    <string name="deep_scan_progress_receive" translatable="false">Receive addresses checked: %1$d</string>
+    <string name="deep_scan_progress_change" translatable="false">Change addresses checked: %1$d</string>
+    <string name="deep_scan_progress_highest" translatable="false">Highest used index so far: %1$d</string>
+    <string name="deep_scan_progress_none_used" translatable="false">No used address yet on this chain.</string>
+    <string name="deep_scan_progress_transactions" translatable="false">Transactions found: %1$d</string>
+    <string name="deep_scan_result_chain_used" translatable="false">%1$s: used up to index %2$d (%3$d of %4$d checked addresses used).</string>
+    <string name="deep_scan_result_chain_unused" translatable="false">%1$s: no used address in %2$d checked.</string>
+    <string name="deep_scan_receive" translatable="false">Receive</string>
+    <string name="deep_scan_change" translatable="false">Change</string>
+    <string name="deep_scan_result_transactions" translatable="false">Transactions found: %1$d.</string>
+    <string name="deep_scan_result_dojo" translatable="false">Your Dojo\'s next unused index is %1$d on receive and %2$d on change.</string>
+    <string name="deep_scan_verdict_beyond" translatable="false">This key has activity past what your Dojo tracks, so its balance and history in Sentinel are incomplete.</string>
+    <string name="deep_scan_verdict_within" translatable="false">Your Dojo already tracks everything this scan found.</string>
+    <string name="deep_scan_verdict_nothing" translatable="false">No activity found. If you expected some, check the key type, or scan again with a larger gap.</string>
+    <string name="deep_scan_hit_cap" translatable="false">The scan stopped at %1$d addresses on a chain before seeing the gap, so there may be more.</string>
+    <string name="deep_scan_failed" translatable="false">Deep Scan could not finish: %1$s</string>
+    <string name="deep_scan_error_tor" translatable="false">Tor is not connected. Deep Scan only connects through Tor.</string>
+    <string name="deep_scan_error_network" translatable="false">The Electrum server is on a different Bitcoin network from this wallet.</string>
+    <string name="deep_scan_error_no_network" translatable="false">Sentinel has no Bitcoin network selected yet. Restart the app and try again.</string>
+    <string name="deep_scan_error_too_large" translatable="false">an address has more history than Sentinel will read in one answer.</string>
     <string name="rescan_xpub_title" translatable="false">Rescan Xpub</string>
     <string name="rescan_xpub_settings_summary" translatable="false">Help querying correct balance</string>
     <string name="rescan_xpub_warning_message" translatable="false">This will rescan your xpub on the current connected dojo. Giving a dojo your xpub shows them all of your wallet addresses in order to query a correct balance. Run your own dojo for maximum privacy.</string>

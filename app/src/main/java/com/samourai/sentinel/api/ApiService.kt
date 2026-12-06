@@ -562,6 +562,20 @@ open class ApiService {
     }
 
 
+    /**
+     * Dojo's `GET /support/services`: the explorer, Electrum indexer and
+     * Soroban endpoints it publishes (Dojo v1.27.0 and later), behind the
+     * ordinary pairing API key. Read with
+     * [com.samourai.sentinel.electrum.parseDojoIndexer].
+     */
+    suspend fun getServices(): Response {
+        val http = buildClient()
+        val request = Request.Builder()
+            .url("${getAPIUrl()}/support/services")
+            .build()
+        return callOn(http, request, maxBodyBytes = SafeJson.SMALL_BODY_MAX_BYTES)
+    }
+
     suspend fun getWallet(pubKey: String): Response {
         val http = buildClient()
         val request = Request.Builder()

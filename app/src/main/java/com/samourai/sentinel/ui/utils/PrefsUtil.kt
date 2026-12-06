@@ -34,6 +34,9 @@ const val PIN_HASH = "pinHash"
  * The custom Dojo Bay address and its operator code decide which directory
  * the app trusts, so a restored backup (possibly someone else's) must not
  * change them silently; they stay on the device.
+ * The same goes for the Electrum server the user entered, which decides
+ * where Deep Scan sends addresses. The Dojo's own Electrum server belongs to
+ * the pairing and is read again from the Dojo.
  */
 val PREFS_OMITTED_FROM_BACKUP = setOf(
     "pinHash",
@@ -46,6 +49,8 @@ val PREFS_OMITTED_FROM_BACKUP = setOf(
     "dojoBayUrl",
     "dojoBayPinnedCode",
     "dojoReportedVersion",
+    "dojoElectrumUrl",
+    "customElectrumUrl",
 )
 const val XPUB = "xpub"
 const val SCRAMBLE_PIN = "scramblePin"
@@ -87,6 +92,19 @@ class PrefsUtil(context: Context) : Preferences(context, "${context.packageName}
     // Blockstream / Blockchair values are rewritten on read.
     var selectedExplorer by stringPref(defaultValue = "Paired")
     var customExplorerUrl by stringPref(defaultValue = "")
+
+    /**
+     * The Electrum server the paired Dojo publishes at /support/services,
+     * as ElectrumEndpoint text. Cleared with the pairing (DojoUtility.clearDojo).
+     * Not in backups (see PREFS_OMITTED_FROM_BACKUP).
+     */
+    var dojoElectrumUrl by stringPref(defaultValue = null)
+
+    /**
+     * An Electrum server the user entered. Wins over [dojoElectrumUrl].
+     * Not in backups (see PREFS_OMITTED_FROM_BACKUP).
+     */
+    var customElectrumUrl by stringPref(defaultValue = null)
 
     /**
      * Set by [import] when the backup's custom explorer template

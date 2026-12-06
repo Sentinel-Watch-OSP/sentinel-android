@@ -115,6 +115,8 @@ class DojoUtility {
         DojoBaySignerPin.clear(prefsUtil)
         prefsUtil.dojoExplorerUrl = null
         prefsUtil.dojoExplorerType = null
+        // The Dojo's Electrum server is its own; a re-pair reads the new one.
+        prefsUtil.dojoElectrumUrl = null
     }
 
     /**

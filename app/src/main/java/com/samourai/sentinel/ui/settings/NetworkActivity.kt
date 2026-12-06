@@ -16,6 +16,8 @@ import com.samourai.sentinel.core.DojoContact
 import com.samourai.sentinel.core.DojoReachability
 import com.samourai.sentinel.core.SentinelState
 import com.samourai.sentinel.data.repository.CollectionRepository
+import com.samourai.sentinel.electrum.chooseElectrumServer
+import com.samourai.sentinel.electrum.refreshDojoElectrum
 import com.samourai.sentinel.tor.EnumTorState
 import com.samourai.sentinel.tor.SentinelTorManager
 import com.samourai.sentinel.tor.TorState
@@ -27,6 +29,7 @@ import com.samourai.sentinel.ui.dojo.DojoCredentialsBottomSheet
 import com.samourai.sentinel.ui.dojo.DojoDisplaySnapshot
 import com.samourai.sentinel.ui.dojo.DojoUtility
 import com.samourai.sentinel.ui.dojo.pairedExplorerOperator
+import com.samourai.sentinel.ui.electrum.ElectrumServerDialog
 import com.samourai.sentinel.ui.home.HomeActivity
 import com.samourai.sentinel.ui.utils.Preferences
 import com.samourai.sentinel.ui.utils.PrefsUtil
@@ -43,11 +46,13 @@ import com.samourai.sentinel.ui.webview.explorerRowRetryable
 import com.samourai.sentinel.util.apiScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.withContext
 import org.koin.java.KoinJavaComponent.inject
 import timber.log.Timber
 import kotlin.reflect.KProperty
@@ -162,6 +167,10 @@ class NetworkActivity : SentinelActivity() {
             DojoBayAddressDialog.show(this, prefsUtil, noBackupFilesDir, lifecycleScope) { refreshDirectoryRow() }
         }
         refreshDirectoryRow()
+        findViewById<View>(R.id.network_electrum_layout)?.setOnClickListener {
+            ElectrumServerDialog.show(this, prefsUtil) { refreshElectrumRow() }
+        }
+        refreshElectrumRow()
         prefsUtil.addListener(explorerPrefListener)
         // #220: re-registered every create. The sheet posts on pairing
         // success; this does not depend on the sheet instance.
@@ -184,6 +193,7 @@ class NetworkActivity : SentinelActivity() {
             // Tor becoming ready is when an unknown Dojo row may probe.
             setDojoStatus()
             maybeProbeDojo()
+            maybeReadDojoElectrum()
         })
         // boot=100 can be published before the SOCKS port exists, and
         // that STATE stream does not fire again when the port appears
@@ -239,6 +249,42 @@ class NetworkActivity : SentinelActivity() {
         refreshExplorerRow()
     }
 
+    /** Which Electrum server Deep Scan will use, and where it came from. */
+    private fun refreshElectrumRow() {
+        val paired = dojoUtility.isDojoEnabled()
+        findViewById<TextView>(R.id.network_electrum_status)?.text =
+            ElectrumServerDialog.statusText(this, prefsUtil, paired)
+        val known = chooseElectrumServer(prefsUtil.customElectrumUrl, prefsUtil.dojoElectrumUrl) != null
+        findViewById<ImageView>(R.id.network_electrum_status_icon)
+            ?.setColorFilter(if (known) activeColor else disabledColor)
+    }
+
+    private var dojoElectrumRead: Job? = null
+
+    /**
+     * Once per screen, when Tor is ready and a Dojo is paired: asks the Dojo
+     * which Electrum server it publishes, so the row is current. A failure
+     * keeps whatever was stored.
+     */
+    private fun maybeReadDojoElectrum() {
+        if (dojoElectrumRead != null) return
+        if (!dojoUtility.isDojoEnabled() || !SentinelTorManager.isTorReady()) return
+        dojoElectrumRead = lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                try {
+                    refreshDojoElectrum(apiService, prefsUtil)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.e("Electrum row: Dojo services not read (%s)", e.javaClass.simpleName)
+                } catch (e: ApiService.ApiNotConfigured) {
+                    // Unpaired or Tor gone since the check above.
+                }
+            }
+            if (!isFinishing && !isDestroyed) refreshElectrumRow()
+        }
+    }
+
     /** Default or Custom, with the short directory address. Never the full onion. */
     private fun refreshDirectoryRow() {
         val base = DojoBaySource.effectiveBaseUrl(prefsUtil.dojoBayUrl)
@@ -252,6 +298,7 @@ class NetworkActivity : SentinelActivity() {
         dojoUtility.clearDojo()
         setDojoStatus()
         refreshExplorerRow()
+        refreshElectrumRow()
         if (prefsUtil.apiEndPoint.isNullOrEmpty()) {
             // #432: same as the dojo door - straight to the sheet.
             showDojoSetUpBottomSheet()
