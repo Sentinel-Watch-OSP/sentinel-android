@@ -236,10 +236,7 @@ class ReceiveViewTriggeredRefreshTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse("a round this screen did not start is not its own", vm.selfRefresh)
         assertTrue("the offer keeps the payment label", vm.offer.value?.paymentChecking == true)
-        assertEquals(
-            ReceiveOfferDisplay.PaymentChecking,
-            receiveOfferDisplay(vm.offer.value, ReceiveOfferSelection("desktop", "pub-key-a")),
-        )
+        assertPaymentCheckKeepsAddressVisible(vm, ReceiveOfferSelection("desktop", "pub-key-a"))
         assertTrue("the address stays hidden while waiting", vm.offer.value?.resolution is ReceiveOfferResolution.Waiting)
         releaseHeldRound()
     }
@@ -292,10 +289,7 @@ class ReceiveViewTriggeredRefreshTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(vm.selfRefresh)
         assertFalse(vm.offer.value?.paymentChecking == true)
-        assertEquals(
-            ReceiveOfferDisplay.Checking,
-            receiveOfferDisplay(vm.offer.value, ReceiveOfferSelection("desktop", "pub-key-a")),
-        )
+        assertRoutineCheckKeepsAddressVisible(vm, ReceiveOfferSelection("desktop", "pub-key-a"))
         releaseHeldRound()
     }
 
@@ -314,10 +308,7 @@ class ReceiveViewTriggeredRefreshTest {
         assertTrue("the same selection keeps the screen's own round", vm.selfRefresh)
         assertFalse("the screen's own round is a plain re-check", vm.offer.value?.paymentChecking == true)
         assertTrue("the address stays hidden while waiting", vm.offer.value?.resolution is ReceiveOfferResolution.Waiting)
-        assertEquals(
-            ReceiveOfferDisplay.Checking,
-            receiveOfferDisplay(vm.offer.value, ReceiveOfferSelection("desktop", "pub-key-a")),
-        )
+        assertRoutineCheckKeepsAddressVisible(vm, ReceiveOfferSelection("desktop", "pub-key-a"))
         releaseHeldRound()
     }
 
@@ -338,10 +329,37 @@ class ReceiveViewTriggeredRefreshTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse("a new selection is not this screen's own round", vm.selfRefresh)
         assertTrue("the other collection's payment round keeps its label", vm.offer.value?.paymentChecking == true)
-        assertEquals(
-            ReceiveOfferDisplay.PaymentChecking,
-            receiveOfferDisplay(vm.offer.value, ReceiveOfferSelection("mobile", "pub-key-b")),
-        )
+        assertPaymentCheckKeepsAddressVisible(vm, ReceiveOfferSelection("mobile", "pub-key-b"))
         releaseHeldRound()
+    }
+
+    /**
+     * #868: a payment check no longer blanks the screen. Whatever
+     * address of this selection is shown stays shown, and it is not
+     * copyable while the payment check runs.
+     */
+    private fun assertPaymentCheckKeepsAddressVisible(vm: ReceiveViewModel, selection: ReceiveOfferSelection) {
+        val update = vm.offer.value
+        assertTrue(update?.paymentChecking == true)
+        val shown = VerifiedReceiveOffer(selection.collectionId, selection.pubKey, "shown", 0)
+        val painted = ReceiveScreenState(shown, actionable = true, generation = 1, note = ReceiveNote.None)
+        val state = receiveScreenState(update, selection, painted, selection)
+        assertEquals("the shown address stays visible during a payment check", shown, state.offer)
+        assertFalse("a payment check closes copy and share", state.actionable)
+    }
+
+    /**
+     * #868: a routine re-check no longer blanks the screen. A verified
+     * address of this selection stays shown and copyable.
+     */
+    private fun assertRoutineCheckKeepsAddressVisible(vm: ReceiveViewModel, selection: ReceiveOfferSelection) {
+        val update = vm.offer.value
+        assertFalse(update?.paymentChecking == true)
+        assertTrue(update?.resolution is ReceiveOfferResolution.Waiting)
+        val shown = VerifiedReceiveOffer(selection.collectionId, selection.pubKey, "shown", 0)
+        val painted = ReceiveScreenState(shown, actionable = true, generation = 1, note = ReceiveNote.None)
+        val state = receiveScreenState(update?.copy(retained = shown), selection, painted, selection)
+        assertEquals("the verified address stays visible during a routine re-check", shown, state.offer)
+        assertTrue("a routine re-check keeps the verified address copyable", state.actionable)
     }
 }
