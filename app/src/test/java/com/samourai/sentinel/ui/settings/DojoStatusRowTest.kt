@@ -87,7 +87,8 @@ class DojoStatusRowTest {
             retrying = true,
         )
         assertEquals(DojoStatusRow.CHECKING, retrying.text)
-        assertEquals(DojoRowTone.QUIET, retrying.tone)
+        // #865: "Checking…" is amber, matching the explorer row.
+        assertEquals(DojoRowTone.AMBER, retrying.tone)
         assertFalse(retrying.showRetry)
     }
 
@@ -309,6 +310,28 @@ class DojoStatusRowTest {
         assertEquals(DojoStatusRow.CHECKING, row.text)
         assertEquals(DojoRowTone.AMBER, row.tone)
         assertFalse(row.showRetry)
+    }
+
+    @Test
+    fun checkingOnResumeAfterATorRestartIsAmberLikeTheExplorerRow() {
+        // #865: after a background pause Tor restarts and the Dojo row
+        // re-checks as a recovery (retrying), which used to paint the
+        // "Checking…" line quiet while the explorer row painted it amber.
+        val contacts = listOf(
+            DojoContact.Unknown,
+            DojoContact.Reachable(now - 1_000),
+            DojoContact.DojoError(now, 500, "http"),
+            DojoContact.Unreachable(now, "socks"),
+        )
+        for (contact in contacts) {
+            val row = DojoStatusRow.present(
+                contact, now, torReady = true, checking = true,
+                checkingSinceMillis = now, retrying = true,
+            )
+            assertEquals(contact.toString(), DojoStatusRow.CHECKING, row.text)
+            assertEquals(contact.toString(), DojoRowTone.AMBER, row.tone)
+            assertFalse(contact.toString(), row.showRetry)
+        }
     }
 
     @Test

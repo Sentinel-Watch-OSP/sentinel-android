@@ -29,7 +29,7 @@ internal data class DojoRowPresentation(
  * (a SOCKS refusal), Dojo (an HTTP answer), a timeout reaching Dojo,
  * or the app (other I/O). The transport kind is never copied
  * into the sentence. A retry in flight uses the shared "Checking…"
- * line (quiet). Tor
+ * line (amber), the same tone as any other check in flight. Tor
  * down, STARTING, or a 1–99 bootstrap never paints green: the check
  * is Tor-only and fail-closed. An ON-but-not-ready gap can keep the
  * last green only while its gap clock is inside 60s.
@@ -172,7 +172,10 @@ internal object DojoStatusRow {
                     DojoRowPresentation(NOT_CHECKED, DojoRowTone.QUIET)
                 }
             NetworkRowLiveliness.Phase.RETRYING ->
-                DojoRowPresentation(CHECKING, DojoRowTone.QUIET)
+                // #865: a retry or a recovery re-check after resume shows
+                // "Checking…" in amber, like the explorer row and like a
+                // first check with no prior contact.
+                DojoRowPresentation(CHECKING, DojoRowTone.AMBER)
             NetworkRowLiveliness.Phase.GRACE_EXCEEDED ->
                 DojoRowPresentation(COULD_NOT_CONFIRM, DojoRowTone.AMBER, showRetry = true)
             NetworkRowLiveliness.Phase.HARD_FAILURE -> when (contact) {

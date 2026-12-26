@@ -973,36 +973,33 @@ class NetworkActivity : SentinelActivity() {
                 )
             }
         val decision = explorerProbes.liveliness(request)
-        val (text, color) = when (state.health) {
-            ExplorerHealth.NONE ->
-                getString(R.string.explorer_status_none) to quietColor
-            ExplorerHealth.TOR_REQUIRED ->
-                getString(R.string.explorer_status_tor_required) to disabledColor
-            ExplorerHealth.TOR_STARTING ->
-                getString(R.string.explorer_status_tor_starting) to waiting
-            else -> when (decision.phase) {
-                NetworkRowLiveliness.Phase.LAST_GOOD ->
-                    if (state.health == ExplorerHealth.THIRD_PARTY) {
-                        getString(R.string.explorer_status_third_party, state.hostLabel.orEmpty()) to thirdPartyColor
-                    } else {
-                        getString(R.string.explorer_status_bound, state.hostLabel.orEmpty()) to activeColor
-                    }
-                NetworkRowLiveliness.Phase.UNCHECKED ->
-                    // Same as the Dojo row: a probe already running
-                    // with no last-known-good is "Checking…", not an
-                    // idle "Not checked yet".
-                    if (state.health == ExplorerHealth.CHECKING) {
-                        NetworkRowLiveliness.CHECKING to waiting
-                    } else {
-                        NetworkRowLiveliness.NOT_CHECKED to quietColor
-                    }
-                NetworkRowLiveliness.Phase.RETRYING ->
-                    NetworkRowLiveliness.CHECKING to quietColor
-                NetworkRowLiveliness.Phase.GRACE_EXCEEDED ->
-                    NetworkRowLiveliness.COULD_NOT_CONFIRM to waiting
-                NetworkRowLiveliness.Phase.HARD_FAILURE ->
-                    getString(R.string.explorer_status_unreachable) to disabledColor
-            }
+        val row = ExplorerStatusRow.present(state.health, decision.phase)
+        val text = when (row.text) {
+            ExplorerRowText.NONE ->
+                getString(R.string.explorer_status_none)
+            ExplorerRowText.TOR_REQUIRED ->
+                getString(R.string.explorer_status_tor_required)
+            ExplorerRowText.TOR_STARTING ->
+                getString(R.string.explorer_status_tor_starting)
+            ExplorerRowText.BOUND ->
+                getString(R.string.explorer_status_bound, state.hostLabel.orEmpty())
+            ExplorerRowText.THIRD_PARTY ->
+                getString(R.string.explorer_status_third_party, state.hostLabel.orEmpty())
+            ExplorerRowText.CHECKING ->
+                NetworkRowLiveliness.CHECKING
+            ExplorerRowText.NOT_CHECKED ->
+                NetworkRowLiveliness.NOT_CHECKED
+            ExplorerRowText.COULD_NOT_CONFIRM ->
+                NetworkRowLiveliness.COULD_NOT_CONFIRM
+            ExplorerRowText.UNREACHABLE ->
+                getString(R.string.explorer_status_unreachable)
+        }
+        val color = when (row.tone) {
+            ExplorerRowTone.GREEN -> activeColor
+            ExplorerRowTone.THIRD_PARTY -> thirdPartyColor
+            ExplorerRowTone.QUIET -> quietColor
+            ExplorerRowTone.AMBER -> waiting
+            ExplorerRowTone.RED -> disabledColor
         }
         status.text = text
         icon.setColorFilter(color)
