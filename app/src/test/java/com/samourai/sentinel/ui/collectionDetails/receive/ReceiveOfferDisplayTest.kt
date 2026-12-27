@@ -96,7 +96,7 @@ class ReceiveOfferDisplayTest {
     }
 
     @Test
-    fun `a payment check keeps the address visible but stops copy and share of it`() {
+    fun `a payment check keeps the address visible and copyable with the payment advisory`() {
         val state = screen(
             update(
                 ReceiveOfferResolution.Waiting(FreshnessState.SYNCING),
@@ -107,7 +107,7 @@ class ReceiveOfferDisplayTest {
             painted = readyPainted,
         )
         assertEquals(offer, state.offer)
-        assertFalse("a payment check never leaves the shown address copyable", state.actionable)
+        assertTrue("a payment check keeps the shown address copyable", state.actionable)
         assertTrue((state.note as ReceiveNote.Waiting).paymentChecking)
     }
 

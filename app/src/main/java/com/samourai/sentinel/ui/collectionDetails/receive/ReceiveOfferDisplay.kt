@@ -18,10 +18,12 @@ internal const val RECEIVE_NOTE_GRACE_MS = 300L
  * copyable and shareable, even while Dojo is syncing, offline, not
  * synced, incomplete or failed. An unconfirmed Dojo state is said
  * quietly in the note under the address, never by hiding it or locking
- * copy and share. Only a payment check on the shown address closes copy
- * and share of that address, and the screen moves straight on to the
- * next locally fresh address when local evidence shows the shown one
- * used. No address is shown only when no fresh address exists
+ * copy and share. A payment check, and a payment check that failed,
+ * are the same: the shown address stays copyable and shareable, and
+ * the note says the payment is being checked. The screen moves
+ * straight on to the next locally fresh address when local evidence
+ * shows the shown one used. Copy and share are off only when no
+ * address is shown, which happens only when no fresh address exists
  * (NoneFresh) or no key is selected.
  *
  * [offer] is the address on screen. [actionable] is true when [offer]
@@ -52,8 +54,9 @@ internal sealed interface ReceiveNote {
  *
  * [painted] is what the screen shows now for [paintedSelection].
  *
- * - A Ready result paints its verified offer, actionable, unless a
- *   payment check is running.
+ * - A Ready result paints its verified offer, actionable. A failed
+ *   payment check on that same address keeps it actionable and adds
+ *   the payment advisory.
  * - A routine check that has not confirmed (syncing, offline, failed,
  *   incomplete or not synced) keeps the retained verified offer, or
  *   else the locally checked preview, visible and actionable, with the
@@ -61,12 +64,12 @@ internal sealed interface ReceiveNote {
  * - Unverified keeps a locally checked address visible and actionable
  *   with an advisory; with no address at all it is unavailable.
  * - NoneFresh shows no address.
- * - A payment check never leaves the watched address actionable. When
- *   the local preview already moved past it, the preview replaces it
- *   directly and is actionable. Otherwise the watched address stays
- *   visible, not actionable.
- * - An address whose payment check failed stays visible with an
- *   advisory, not actionable, until a verified result replaces it.
+ * - A payment check keeps the watched address visible and actionable,
+ *   with the payment advisory. When the local preview already moved
+ *   past it, the preview replaces it directly and is actionable.
+ * - An address whose payment check failed stays visible and actionable
+ *   with the payment advisory, until a verified result replaces it or
+ *   local evidence moves past it.
  * - A result for another selection never paints; the screen keeps what
  *   it shows only if that belongs to [selected].
  * - A different selection never inherits the previous one's address.
@@ -100,13 +103,13 @@ internal fun receiveScreenState(
         val current = kept?.offer
         val preview = update.preview
         // With nothing painted yet there is no shown address to have
-        // moved past, so a preview stays visible but not actionable.
+        // moved past, so the preview is shown and stays copyable.
         val advanced = preview != null && current != null &&
             preview.address != current.address && preview.index > current.index
         return when {
             advanced -> ReceiveScreenState(preview, true, generation, note)
-            current != null -> ReceiveScreenState(current, false, generation, note)
-            preview != null -> ReceiveScreenState(preview, false, generation, note)
+            current != null -> ReceiveScreenState(current, true, generation, note)
+            preview != null -> ReceiveScreenState(preview, true, generation, note)
             else -> ReceiveScreenState(null, false, generation, note)
         }
     }
@@ -114,12 +117,12 @@ internal fun receiveScreenState(
         return ReceiveScreenState(null, false, generation, ReceiveNote.Unavailable)
     }
     if (resolution is ReceiveOfferResolution.Ready) {
-        val blocked = update.unconfirmedPaid == resolution.offer.address
+        val unconfirmed = update.unconfirmedPaid == resolution.offer.address
         return ReceiveScreenState(
             resolution.offer,
-            actionable = !blocked,
+            actionable = true,
             generation = generation,
-            note = if (blocked) {
+            note = if (unconfirmed) {
                 ReceiveNote.Waiting(FreshnessState.FAILED, 0L, paymentChecking = true)
             } else {
                 ReceiveNote.None
@@ -155,14 +158,14 @@ internal fun receiveScreenState(
             ReceiveScreenState(null, false, generation, note)
         }
     }
-    val blocked = lockedShown && shown.address == update.unconfirmedPaid
-    val shownNote = if (blocked && note is ReceiveNote.Waiting) {
-        // A failed payment lock is a payment check that did not confirm.
+    val unconfirmed = lockedShown && shown.address == update.unconfirmedPaid
+    val shownNote = if (unconfirmed && note is ReceiveNote.Waiting) {
+        // A failed payment check did not confirm, so the advisory stays.
         note.copy(paymentChecking = true)
     } else {
         note
     }
-    return ReceiveScreenState(shown, !blocked, generation, shownNote)
+    return ReceiveScreenState(shown, true, generation, shownNote)
 }
 
 /** A dialog action must revalidate its captured generation before use. */

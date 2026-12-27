@@ -1796,7 +1796,7 @@ class SendViewModel : ViewModel() {
         // terminal SYNCED lands in [wakeFormFreshness].
         val pubKeys = (historyKeys.map { it.second } + pub.pubKey).distinct()
         if (dojoPaired() && !collectionFreshWithin(pubKeys)) {
-            inbound.request(listOf(collectionId))
+            inbound.requestViewRefresh(listOf(collectionId))
         }
         ownDestinationJob = viewModelScope.launch(Dispatchers.Default) {
             // #729: what the walk can know is what the keys last synced.

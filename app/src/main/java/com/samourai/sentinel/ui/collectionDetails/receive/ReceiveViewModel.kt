@@ -55,17 +55,17 @@ internal data class ReceiveOfferUpdate(
     val retained: VerifiedReceiveOffer? = null,
     /**
      * #868: the next address this key derives from local evidence,
-     * computed off the main thread. It is painted, and outside a
-     * payment lock it is copyable and shareable, while Dojo has not
-     * confirmed freshness, with a quiet advisory underneath.
+     * computed off the main thread. It is painted, copyable and
+     * shareable, while Dojo has not confirmed freshness, with a quiet
+     * advisory underneath.
      */
     val preview: VerifiedReceiveOffer? = null,
     /**
      * The address a payment check of this selection was watching when
      * that check ended without a proven post-payment sync. It stays
-     * visible with an advisory but is not copyable or shareable until
-     * a later proven sync shows it unused, or local evidence moves
-     * past it. Carried on every emission for the selection.
+     * visible, copyable and shareable, with an advisory until a later
+     * proven sync shows it unused, or local evidence moves past it.
+     * Carried on every emission for the selection.
      */
     val unconfirmedPaid: String? = null,
 )
@@ -109,9 +109,6 @@ class ReceiveViewModel : ViewModel() {
      * a test can say so without a pairing payload.
      */
     internal var dojoPaired: () -> Boolean = { SentinelState.isDojoEnabled() }
-
-    /** #844: a coordinator round this screen started itself is in flight. */
-    internal var selfRefresh = false
 
     /**
      * #875: set when this screen has just become visible through its
@@ -187,23 +184,15 @@ class ReceiveViewModel : ViewModel() {
                 if (state?.phase == InboundCollectionRefreshCoordinator.Phase.SYNCED) {
                     noteProvenSync(current.collection.id)
                 }
-                // #844: our own view-triggered round ended; from here the
-                // collector speaks about payments again.
-                if (state != null &&
-                    state.phase != InboundCollectionRefreshCoordinator.Phase.QUEUED &&
-                    state.phase != InboundCollectionRefreshCoordinator.Phase.SYNCING
-                ) {
-                    selfRefresh = false
-                }
                 if (!visible || state == null) return@collect
-                val phase = state.phase
                 requestOffer(
                     target = current,
-                    // #844: a refresh this screen asked for is not a
-                    // payment; it shows as a plain re-check.
-                    paymentChecking = !selfRefresh &&
-                        (phase == InboundCollectionRefreshCoordinator.Phase.QUEUED ||
-                            phase == InboundCollectionRefreshCoordinator.Phase.SYNCING),
+                    // #877: only a round the coordinator recorded as a
+                    // payment's, or a payment follow-up still pending
+                    // behind the round that just ended, is a payment
+                    // check. A refresh this screen asked for shows as a
+                    // plain re-check.
+                    paymentChecking = state.paymentOutstanding,
                 )
             }
         }
@@ -212,15 +201,6 @@ class ReceiveViewModel : ViewModel() {
     internal fun requestOffer(collection: PubKeyCollection, pub: PubKeyModel) {
         pubKeyCollection = collection
         val next = Request(collection, pub)
-        // #844: a new selection is not this screen's own round; a
-        // flag left from the selection before must not relabel a
-        // later payment as a plain re-check. Asking again for the
-        // same selection, as a recreated view does, is not a new
-        // selection, so the screen's own round keeps its plain
-        // re-check label.
-        if (request?.selection != next.selection) {
-            selfRefresh = false
-        }
         request = next
         lastInboundSequence = inbound.states.value[collection.id]?.sequence
         offerJob?.cancel()
@@ -318,8 +298,7 @@ class ReceiveViewModel : ViewModel() {
         // once from the offer request and again when the screen starts,
         // so a round already in flight is left alone.
         if (roundInFlight(collectionId)) return
-        selfRefresh = true
-        inbound.request(listOf(collectionId))
+        inbound.requestViewRefresh(listOf(collectionId))
     }
 
     /** #844: whether the coordinator has a round queued or syncing for [collectionId]. */
@@ -330,11 +309,14 @@ class ReceiveViewModel : ViewModel() {
     }
 
     /**
-     * #844: whether a round in flight for [collectionId] is a payment's
-     * rather than one this screen started itself.
+     * #877: whether a payment's round for [collectionId] is queued or
+     * running, or a payment arrived while another round was running and
+     * its follow-up round has not finished. The coordinator records
+     * payment origin itself, so a payment that arrives during this
+     * screen's own stale refresh is not mistaken for a plain re-check.
      */
     private fun paymentRoundInFlight(collectionId: String): Boolean =
-        !selfRefresh && roundInFlight(collectionId)
+        inbound.states.value[collectionId]?.paymentOutstanding == true
 
     /** Remember the shown address of [selection], then forget it as verified. */
     private fun watchPayment(selection: ReceiveOfferSelection) {
@@ -671,7 +653,8 @@ class ReceiveViewModel : ViewModel() {
             } else {
                 // During a payment check the watched address is treated
                 // as used only when local evidence says so; otherwise
-                // the preview stays on it and it is shown, not copyable.
+                // the preview stays on it and it is shown, copyable,
+                // with the payment advisory.
                 val retainedKnownUsed = retained != null &&
                     (retained.address in historyAddresses || retained.address in labelled ||
                         recentlyPaid(retained.address) || retained.address in reserved)

@@ -294,8 +294,8 @@ class ReceiveFragment : Fragment() {
         val offer = state.offer
         if (offer == null) {
             // No address only when none is fresh (NoneFresh) or no key
-            // is selected. A shown address stays visible and its QR
-            // stays scannable even when it is not copyable.
+            // is selected. Copy and share are off only in that case.
+            // A shown address stays visible, copyable and shareable.
             displayedOffer = null
             clearAddressArea()
             // The unavailable message is said once, in the note below.

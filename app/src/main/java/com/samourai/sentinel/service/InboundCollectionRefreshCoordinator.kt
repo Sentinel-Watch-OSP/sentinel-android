@@ -16,11 +16,19 @@ import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /**
- * Process-lived, collection-scoped refreshes triggered by inbound payments.
+ * Process-lived, collection-scoped refreshes triggered by inbound payments
+ * and by view triggers on the Receive and Send screens.
  *
  * One worker exists per affected collection. While that worker is active,
  * further hints collapse into one Boolean request. Retry delays belong to
  * that collection alone and cannot delay another collection's refresh.
+ *
+ * #877: each collection's published state records whether the round in
+ * flight, or a follow-up round already requested behind it, came from a
+ * payment. Receive reads that record instead of guessing from which
+ * screen started the round, so a payment that arrives while a view
+ * refresh runs is still shown as a payment check, even when the end of
+ * the first round and the start of the follow-up are conflated.
  */
 internal class InboundCollectionRefreshCoordinator(
     private val scope: CoroutineScope,
@@ -51,12 +59,24 @@ internal class InboundCollectionRefreshCoordinator(
          * and SYNCING were conflated away before a collector ran.
          */
         val sequence: Long = 0,
+        /**
+         * #877: a payment asked for the round now queued or running, or
+         * for a follow-up round requested behind the round now running.
+         * It stays set from the moment the payment hint arrives until
+         * the payment's round ends, so it does not depend on a collector
+         * seeing every intermediate phase.
+         */
+        val paymentOutstanding: Boolean = false,
     )
 
     private class Entry {
         var requested = false
         var running = false
         var retryIndex = 0
+        /** #877: the round queued or running now was asked for by a payment. */
+        var roundPayment = false
+        /** #877: a follow-up round requested behind the running round includes a payment. */
+        var followUpPayment = false
     }
 
     private val lock = Any()
@@ -70,8 +90,22 @@ internal class InboundCollectionRefreshCoordinator(
      */
     val states: StateFlow<Map<String, State>> = mutableStates.asStateFlow()
 
-    /** Requests the authoritative collection refresh used by Home. */
+    /** Requests the authoritative collection refresh for an inbound payment. */
     fun request(collectionIds: Collection<String>) {
+        request(collectionIds, payment = true)
+    }
+
+    /**
+     * #877: requests the same refresh for a view trigger, such as
+     * opening Receive or picking a key on Send. It is not a payment, so
+     * it does not mark the round as payment-originated. A payment that
+     * joins the same round still marks it.
+     */
+    fun requestViewRefresh(collectionIds: Collection<String>) {
+        request(collectionIds, payment = false)
+    }
+
+    private fun request(collectionIds: Collection<String>, payment: Boolean) {
         val ids = collectionIds
             .filter { it.isNotBlank() }
             .distinct()
@@ -81,9 +115,27 @@ internal class InboundCollectionRefreshCoordinator(
         ids.forEach { id ->
             synchronized(lock) {
                 val entry = entries.getOrPut(id) { Entry() }
+                val before = mutableStates.value[id]
+                val wasOutstanding = before?.paymentOutstanding == true
+                // #877: record where this request belongs. While a round
+                // is syncing, a new request becomes the follow-up round.
+                // Otherwise the request joins the round queued to start,
+                // the retry waiting after a failure, or starts a new one.
+                if (!entry.running) {
+                    entry.roundPayment = payment
+                    entry.followUpPayment = false
+                } else if (before?.phase == Phase.SYNCING) {
+                    if (payment) entry.followUpPayment = true
+                } else if (payment) {
+                    entry.roundPayment = true
+                }
                 entry.requested = true
-                if (mutableStates.value[id]?.phase != Phase.SYNCING) {
+                if (before?.phase != Phase.SYNCING) {
                     publishLocked(id, State(Phase.QUEUED))
+                } else if (paymentOutstandingLocked(id, Phase.SYNCING) != wasOutstanding) {
+                    // Publish again so a payment that arrives mid-round is
+                    // seen straight away, while its follow-up is pending.
+                    publishLocked(id, before)
                 }
                 if (!entry.running) {
                     entry.running = true
@@ -110,6 +162,10 @@ internal class InboundCollectionRefreshCoordinator(
                     } else {
                         entry.requested = false
                         if (!retryFromTimer) entry.retryIndex = 0
+                        // #877: a request that arrived after this round
+                        // was queued belongs to a later round only if it
+                        // arrived while this round was syncing.
+                        entry.followUpPayment = false
                         publishLocked(id, State(Phase.SYNCING))
                         true
                     }
@@ -124,6 +180,8 @@ internal class InboundCollectionRefreshCoordinator(
                     synchronized(lock) {
                         entry.requested = false
                         entry.retryIndex = 0
+                        entry.roundPayment = false
+                        entry.followUpPayment = false
                         publishLocked(id, State(Phase.FAILED, retryScheduled = false))
                     }
                     return
@@ -133,6 +191,11 @@ internal class InboundCollectionRefreshCoordinator(
                 ) {
                     synchronized(lock) {
                         entry.retryIndex = 0
+                        // #877: this round proved the state after any
+                        // payment it carried. Only a payment follow-up
+                        // requested behind it stays outstanding.
+                        entry.roundPayment = entry.requested && entry.followUpPayment
+                        entry.followUpPayment = false
                         publishLocked(id, State(Phase.SYNCED))
                     }
                     continue
@@ -144,6 +207,11 @@ internal class InboundCollectionRefreshCoordinator(
                     if (entry.requested) {
                         // A fresh hint starts a fresh bounded retry budget.
                         entry.retryIndex = 0
+                        // #877: a failed payment round has not proved the
+                        // post-payment state, so a follow-up queued behind
+                        // it still counts as a payment check.
+                        entry.roundPayment = entry.roundPayment || entry.followUpPayment
+                        entry.followUpPayment = false
                         publishLocked(id, State(Phase.QUEUED))
                         null
                     } else if (entry.retryIndex < retryDelaysMs.size) {
@@ -160,6 +228,8 @@ internal class InboundCollectionRefreshCoordinator(
                         delayMs
                     } else {
                         entry.retryIndex = 0
+                        entry.roundPayment = false
+                        entry.followUpPayment = false
                         publishLocked(
                             id,
                             State(
@@ -201,6 +271,8 @@ internal class InboundCollectionRefreshCoordinator(
                 entry.running = false
                 entry.requested = false
                 entry.retryIndex = 0
+                entry.roundPayment = false
+                entry.followUpPayment = false
             }
         }
     }
@@ -224,8 +296,21 @@ internal class InboundCollectionRefreshCoordinator(
         }
     }
 
+    private fun paymentOutstandingLocked(id: String, phase: Phase): Boolean {
+        val entry = entries[id] ?: return false
+        return when (phase) {
+            Phase.QUEUED, Phase.SYNCING -> entry.roundPayment || entry.followUpPayment
+            // Between a finished round and its follow-up, a payment
+            // follow-up already requested stays outstanding.
+            Phase.SYNCED -> entry.requested && entry.roundPayment
+            Phase.FAILED -> false
+        }
+    }
+
     private fun publishLocked(id: String, state: State) {
         val sequence = (mutableStates.value[id]?.sequence ?: 0L) + 1L
-        mutableStates.value = mutableStates.value + (id to state.copy(sequence = sequence))
+        val outstanding = paymentOutstandingLocked(id, state.phase)
+        mutableStates.value = mutableStates.value +
+            (id to state.copy(sequence = sequence, paymentOutstanding = outstanding))
     }
 }

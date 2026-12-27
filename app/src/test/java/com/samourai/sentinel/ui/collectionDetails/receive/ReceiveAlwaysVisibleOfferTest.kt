@@ -189,7 +189,7 @@ class ReceiveAlwaysVisibleOfferTest {
     }
 
     @Test
-    fun `a payment round keeps the verified offer on screen but not copyable`() {
+    fun `a payment round keeps the verified offer on screen and copyable`() {
         PubSyncHealth.markSynced(xpub, System.currentTimeMillis(), incompleteHistory = false)
         val vm = receiveViewModel()
         vm.dojoPaired = { true }
@@ -213,7 +213,7 @@ class ReceiveAlwaysVisibleOfferTest {
         assertTrue(vm.offer.value?.resolution is ReceiveOfferResolution.Waiting)
         val state = receiveScreenState(checking, selection(), painted, selection())
         assertEquals("the address stays visible during the payment check", verified, state.offer)
-        assertFalse("copy and share close while the payment is checked", state.actionable)
+        assertTrue("copy and share stay open while the payment is checked", state.actionable)
 
         holdRefresh = false
         refreshGate.complete(Unit)
@@ -272,7 +272,7 @@ class ReceiveAlwaysVisibleOfferTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(vm.offer.value?.paymentChecking == true)
         painted = receiveScreenState(vm.offer.value, selection(), painted, selection())
-        assertFalse(painted.actionable)
+        assertTrue(painted.actionable)
 
         failRefresh = true
         holdRefresh = false
@@ -287,23 +287,27 @@ class ReceiveAlwaysVisibleOfferTest {
     }
 
     @Test
-    fun `a failed payment refresh keeps the watched address not copyable`() {
+    fun `a failed payment refresh keeps the watched address copyable with an advisory`() {
         val vm = receiveViewModel()
         val (verified, painted) = failedPaymentLock(vm)
         val settled = vm.offer.value
         assertEquals(InboundCollectionRefreshCoordinator.Phase.FAILED, coordinator().states.value["desktop"]?.phase)
-        assertEquals("the failed payment check locks the watched address", verified.address, settled?.unconfirmedPaid)
+        assertEquals("the failed payment check keeps the watched address marked unconfirmed", verified.address, settled?.unconfirmedPaid)
         val state = receiveScreenState(settled, selection(), painted, selection())
         assertEquals(verified, state.offer)
-        assertFalse("a failed payment refresh never unlocks the watched address", state.actionable)
+        assertTrue("a failed payment refresh keeps the watched address copyable", state.actionable)
+        assertTrue(
+            "a failed payment refresh keeps the payment advisory",
+            (state.note as? ReceiveNote.Waiting)?.paymentChecking == true,
+        )
     }
 
     @Test
-    fun `returning or asking again keeps the failed payment lock`() {
+    fun `returning or asking again keeps the failed payment advisory`() {
         val vm = receiveViewModel()
         val (verified, paintedStart) = failedPaymentLock(vm)
         var painted = receiveScreenState(vm.offer.value, selection(), paintedStart, selection())
-        assertFalse(painted.actionable)
+        assertTrue(painted.actionable)
 
         vm.setVisible(false)
         vm.setVisible(true)
@@ -311,26 +315,26 @@ class ReceiveAlwaysVisibleOfferTest {
         assertEquals(verified.address, returned?.unconfirmedPaid)
         painted = receiveScreenState(returned, selection(), painted, selection())
         assertEquals(verified, painted.offer)
-        assertFalse("returning to the screen keeps the failed-payment lock", painted.actionable)
+        assertTrue("returning to the screen keeps the address copyable", painted.actionable)
 
         vm.requestOffer(twoKeyCollection(), pub())
         val asked = vm.offer.value
         assertEquals(verified.address, asked?.unconfirmedPaid)
         painted = receiveScreenState(asked, selection(), painted, selection())
-        assertFalse("asking again for the same selection keeps the lock", painted.actionable)
+        assertTrue("asking again for the same selection keeps the address copyable", painted.actionable)
 
         waitUntil { vm.offer.value?.resolution !is ReceiveOfferResolution.Waiting }
         shadowOf(Looper.getMainLooper()).idle()
         painted = receiveScreenState(vm.offer.value, selection(), painted, selection())
-        assertFalse("the settled re-check keeps the lock", painted.actionable)
+        assertTrue("the settled re-check keeps the address copyable", painted.actionable)
     }
 
     @Test
-    fun `switching to another key and back keeps the failed payment lock`() {
+    fun `switching to another key and back keeps the failed payment advisory`() {
         val vm = receiveViewModel()
         val (verified, paintedStart) = failedPaymentLock(vm)
         val locked = receiveScreenState(vm.offer.value, selection(), paintedStart, selection())
-        assertFalse(locked.actionable)
+        assertTrue(locked.actionable)
 
         PubSyncHealth.markSynced(otherXpub, System.currentTimeMillis(), incompleteHistory = false)
         vm.requestOffer(twoKeyCollection(), pub(otherXpub))
@@ -343,9 +347,12 @@ class ReceiveAlwaysVisibleOfferTest {
 
         vm.requestOffer(twoKeyCollection(), pub())
         val back = vm.offer.value
-        assertEquals("key A keeps its lock on the first emission back", verified.address, back?.unconfirmedPaid)
+        assertEquals("key A keeps its unconfirmed payment mark on the first emission back", verified.address, back?.unconfirmedPaid)
         var painted = receiveScreenState(back, selection(), null, selection())
-        assertFalse(painted.actionable)
+        // The first emission back has not derived an address yet, so
+        // there is nothing to copy until the address is shown again.
+        assertEquals("the first emission back shows no address yet", null, painted.offer)
+        assertFalse("there is nothing to copy until the address is shown again", painted.actionable)
         waitUntil {
             vm.offer.value?.selection == selection() &&
                 vm.offer.value?.resolution !is ReceiveOfferResolution.Waiting
@@ -355,7 +362,7 @@ class ReceiveAlwaysVisibleOfferTest {
         assertEquals(verified.address, settled?.unconfirmedPaid)
         painted = receiveScreenState(settled, selection(), painted, selection())
         assertEquals(verified, painted.offer)
-        assertFalse("switching away and back keeps key A locked", painted.actionable)
+        assertTrue("switching away and back keeps key A copyable", painted.actionable)
     }
 
     @Test
