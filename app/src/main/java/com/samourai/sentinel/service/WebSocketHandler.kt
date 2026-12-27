@@ -23,6 +23,9 @@ import com.samourai.sentinel.ui.home.HomeActivity
 import com.samourai.sentinel.ui.collectionDetails.CollectionDetailsActivity
 import com.samourai.sentinel.ui.utils.PrefsUtil
 import com.samourai.sentinel.util.MonetaryUtil
+import com.samourai.wallet.util.XPUB
+import java.util.Locale
+import kotlin.coroutines.cancellation.CancellationException
 import com.samourai.sentinel.util.PaymentNotifications
 import com.samourai.sentinel.util.paymentNotificationTarget
 import kotlinx.coroutines.*
@@ -576,9 +579,13 @@ class WebSocketHandler : WebSocketListener() {
             // when no xpub is present, and those collections are stored
             // under that address. Dropping the address left them with
             // no refresh and a Home tap.
+            // #870: Dojo sends plain xpub/tpub in xpub.m, while we store
+            // BIP84/BIP49 accounts as zpub/vpub/ypub/upub. Both sides are
+            // compared in their canonical plain form; the stored pubKey
+            // itself is left untouched.
             val keys = mutableSetOf<String>()
             fun addKey(value: String?) {
-                if (!value.isNullOrBlank()) keys.add(value)
+                if (!value.isNullOrBlank()) keys.add(canonicalDojoPushKey(value))
             }
             tx.inputs.forEach { input ->
                 addKey(input.prev_out?.xpub?.m)
@@ -591,7 +598,7 @@ class WebSocketHandler : WebSocketListener() {
             val matchingCollectionIds = collectionRepo.collectionsSnapshot()
                 .mapNotNull { collection ->
                     collection.id.takeIf {
-                        collection.pubs.any { pub -> pub.pubKey in keys }
+                        collection.pubs.any { pub -> canonicalDojoPushKey(pub.pubKey) in keys }
                     }
                 }
             // #844: the refresh is not conditional on the received-payment
@@ -703,3 +710,52 @@ internal fun readDojoWsFrame(webSocket: WebSocket, text: String): JSONObject? {
         null
     }
 }
+
+/**
+ * #870: canonical form of a key or address named by a Dojo `utx` push,
+ * used only to match the push against our collections.
+ *
+ * A SLIP-132 extended public key (ypub/zpub, or testnet upub/vpub) is
+ * re-serialized with the plain version bytes of its network (xpub on
+ * mainnet, tpub on testnet). Dojo converts zpub/ypub/vpub/upub to plain
+ * xpub/tpub and pushes that form in `xpub.m`. Plain xpub/tpub are already
+ * that form and are left unchanged. Only a value of 111 or 112 characters
+ * that starts with zpub, ypub, vpub or upub is decoded, so an oversized
+ * push field never reaches the quadratic Base58 decoder. A bech32 address
+ * (bc1, tb1, bcrt1) is lowercased, since bech32 is case-insensitive.
+ * Anything else, including base58 addresses and values that do not decode
+ * as an extended key, is returned unchanged, so base58 stays
+ * case-sensitive and a malformed value never throws.
+ */
+internal fun canonicalDojoPushKey(value: String): String {
+    val lower = value.lowercase(Locale.ROOT)
+    if (BECH32_PREFIXES.any { lower.startsWith(it) }) return lower
+    // A serialized extended key is 78 bytes plus a 4-byte checksum, which
+    // is 111 or 112 Base58 characters. bitcoinj decodes Base58 in quadratic
+    // time, so an oversized push field must not reach XPUB.decode().
+    // Plain xpub/tpub are already the form Dojo pushes, so only the
+    // SLIP-132 serializations zpub/ypub/vpub/upub are re-serialized.
+    if (value.length !in EXTENDED_KEY_LENGTHS) return value
+    if (SLIP132_PREFIXES.none { value.startsWith(it) }) return value
+    return try {
+        val key = XPUB(value)
+        key.decode()
+        val plainVersion = if (key.isTestnet) XPUB.MAGIC_TPUB else XPUB.MAGIC_XPUB
+        XPUB.makeXPUB(
+            plainVersion,
+            key.depth,
+            key.fingerprint,
+            key.child,
+            key.chain,
+            key.pubkey,
+        ) ?: value
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        value
+    }
+}
+
+private val BECH32_PREFIXES = listOf("bc1", "tb1", "bcrt1")
+private val SLIP132_PREFIXES = listOf("zpub", "ypub", "vpub", "upub")
+private val EXTENDED_KEY_LENGTHS = 111..112
