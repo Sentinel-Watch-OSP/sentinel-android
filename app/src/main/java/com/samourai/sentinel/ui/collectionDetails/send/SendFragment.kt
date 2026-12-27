@@ -338,7 +338,11 @@ class SendFragment : Fragment() {
             // #635: a confirmed own destination lands its fresh
             // address in the To field; the watcher guard keeps the
             // replay from filing it as a typed external destination.
-            if (resId == R.string.send_destination_fresh_confirmed) {
+            // #873: an automatic swap before compose lands its fresh
+            // address in To the same way, and keeps the label beside it.
+            if (resId == R.string.send_destination_fresh_confirmed ||
+                resId == R.string.send_freshness_autoswapped
+            ) {
                 // #729 item 3: a swap is the one To change the label
                 // the user typed survives - read it now (the latest
                 // text, not a copy from the tap) and put it back below.
@@ -359,7 +363,9 @@ class SendFragment : Fragment() {
             // landed on, so a counter/walk divergence can never hide
             // behind a bare "confirmed" again.
             val walked = viewModel.destinationWalkIndex()
-            if (resId == R.string.send_destination_fresh_confirmed && walked != null) {
+            if (resId == R.string.send_freshness_autoswapped) {
+                // The advisory under To says what happened; no toast.
+            } else if (resId == R.string.send_destination_fresh_confirmed && walked != null) {
                 val host = context
                 if (host != null) {
                     Toast.makeText(
@@ -964,10 +970,14 @@ class SendFragment : Fragment() {
         // confirmed against a finished sync.
         viewModel.destinationFreshness.observe(viewLifecycleOwner) { note ->
             if (_fragmentSpendBinding == null) return@observe
-            val view = fragmentSpendBinding.destinationFreshnessNote
-            view.text = note?.let { freshnessNoteText(view.context, it) }.orEmpty()
-            view.visibility = if (note == null) View.GONE else View.VISIBLE
+            renderDestinationFreshnessNote()
         }
+        // #873: the advisory after an automatic swap before compose.
+        viewModel.autoSwapAdvisory.observe(viewLifecycleOwner) {
+            if (_fragmentSpendBinding == null) return@observe
+            renderDestinationFreshnessNote()
+        }
+
         fragmentSpendBinding.reusedAddressKeepBtn.setOnClickListener {
             viewModel.keepUsedAddress()
         }
@@ -986,6 +996,28 @@ class SendFragment : Fragment() {
                     .show(childFragmentManager, DestinationPickerBottomSheet.TAG)
             }
         }
+    }
+
+    /**
+     * #729/#873: the note under To. A freshness note wins while it
+     * stands; otherwise the advisory of an automatic swap before
+     * compose, if there is one.
+     */
+    private fun renderDestinationFreshnessNote() {
+        val binding = _fragmentSpendBinding ?: return
+        val view = binding.destinationFreshnessNote
+        val note = viewModel.destinationFreshness.value
+        val swapped = viewModel.autoSwapAdvisory.value
+        val text = when {
+            note != null -> freshnessNoteText(view.context, note)
+            swapped != null -> view.context.getString(
+                R.string.send_freshness_autoswapped,
+                freshnessCollectionName(view.context, swapped),
+            )
+            else -> ""
+        }
+        view.text = text
+        view.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun renderCoinControl() {
@@ -1147,6 +1179,13 @@ class SendFragment : Fragment() {
                     Toast.makeText(requireContext(), "Invalid address", Toast.LENGTH_SHORT).show()
                     fragmentSpendBinding.composeBtn.alpha = 0.6f
                     fragmentSpendBinding.composeBtn.isEnabled = false
+                    // #873: a manual edit left To as a partial or invalid
+                    // address, so the picked own destination is no longer
+                    // what To shows. Disarm it, so a sync or push that
+                    // finishes mid-edit never swaps To or re-enables
+                    // Compose. Programmatic own-destination writes and
+                    // re-stripes returned above and never get here.
+                    viewModel.disarmOwnFreshnessForPartialEdit()
                 }
             } else {
                 viewModel.setDestinationAddress("")

@@ -30,6 +30,7 @@ import org.bitcoinj.crypto.ChildNumber
 import org.bitcoinj.crypto.HDKeyDerivation
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -53,7 +54,7 @@ import org.robolectric.annotation.Config
  * the form has an opinion about re-reads that opinion in place - the
  * record of a confirmed pick stays armed, so a second SYNCED still
  * re-checks, and a refresh that finds the picked address used says
- * CHANGED without touching To. A refresh of another collection is
+ * swaps To to the next fresh address before compose. A refresh of another collection is
  * ignored.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -238,8 +239,12 @@ class SendFormWakeOnInboundRefreshTest {
 
         // second round: the wake must react to the NEW sequence
         coordinator.request(listOf("desktop"))
-        waitUntil { vm.destinationFreshness.value != null }
-        assertEquals(FreshnessState.CHANGED, vm.destinationFreshness.value!!.state)
-        assertEquals("advisory only: To keeps the picked address", picked, vm.destinationAddress())
+        waitUntil { vm.autoSwapAdvisory.value != null }
+        assertNotEquals("before compose, To moves to the next fresh address", picked, vm.destinationAddress())
+        assertNull(vm.destinationFreshness.value)
+        val swapped = vm.destinationAddress()
+        coordinator.request(listOf("desktop"))
+        settle()
+        assertEquals("the swapped address is confirmed, not swapped again", swapped, vm.destinationAddress())
     }
 }

@@ -166,7 +166,7 @@ internal fun freshnessNoteText(
     note: FreshnessNote,
     format: (Long) -> String = ::defaultTimeFormat,
 ): String {
-    val name = reuseCollectionName(ctx, note.collectionLabel)
+    val name = freshnessCollectionName(ctx, note.collectionLabel)
     val last = if (note.lastGoodSync > 0L) format(note.lastGoodSync) else ctx.getString(R.string.send_reuse_sync_never)
     return ctx.getString(
         when (note.state) {

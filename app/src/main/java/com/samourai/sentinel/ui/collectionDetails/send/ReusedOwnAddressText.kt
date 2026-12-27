@@ -5,6 +5,7 @@ import android.view.View
 import com.samourai.sentinel.R
 import com.samourai.sentinel.databinding.FragmentSpendBinding
 import com.samourai.sentinel.ui.utils.ZebraStripedAddress
+import java.util.Locale
 
 /**
  * #729 item 3: the words and the card for a used own destination.
@@ -16,6 +17,26 @@ import com.samourai.sentinel.ui.utils.ZebraStripedAddress
 /** The collection's name, or "one of your collections" when it has none. */
 internal fun reuseCollectionName(ctx: Context, label: String): String =
     label.trim().ifEmpty { ctx.getString(R.string.send_reuse_unnamed_collection) }
+
+/**
+ * #873: the collection as the freshness sentences name it, so a short
+ * label such as "w" reads as "w collection". A blank label stays "one
+ * of your collections", and a label that already ends with the word
+ * "collection" or "collections" is kept as it is, never doubled. Only
+ * the freshness sentences use this; the reuse card and review lines
+ * keep [reuseCollectionName]. Words are split on any run of
+ * whitespace, including tabs, line breaks and non-breaking spaces.
+ */
+private val WHITESPACE_RUN = Regex("[\\s\\p{Z}]+")
+
+internal fun freshnessCollectionName(ctx: Context, label: String): String {
+    val trimmed = label.trim()
+    if (trimmed.isEmpty()) return ctx.getString(R.string.send_reuse_unnamed_collection)
+    val words = trimmed.lowercase(Locale.ROOT).split(WHITESPACE_RUN)
+    val last = words.last()
+    return if (last == "collection" || last == "collections") trimmed
+    else ctx.getString(R.string.send_freshness_named_collection, trimmed)
+}
 
 /** Where the used address sits: "receive #12", "Postmix change #3", "a single watched address". */
 internal fun reusePositionText(ctx: Context, verdict: ReusedOwnAddress): String {

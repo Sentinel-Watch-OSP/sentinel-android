@@ -171,6 +171,16 @@ class SendViewModel : ViewModel() {
     private var ownWalkRecord: OwnWalkRecord? = null
     private val _destinationFreshness = MutableLiveData<FreshnessNote?>(null)
     internal val destinationFreshness: LiveData<FreshnessNote?> = _destinationFreshness
+
+    /**
+     * #873: the collection label of the picked own destination that an
+     * inbound payment used before a PSBT was composed, after To moved
+     * to the next verified fresh address on its own. The screen says
+     * so under To. Null when no such swap happened, and cleared when
+     * the destination changes again or a review opens.
+     */
+    private val _autoSwapAdvisory = MutableLiveData<String?>(null)
+    internal val autoSwapAdvisory: LiveData<String?> = _autoSwapAdvisory
     private var lastFreshnessInFlight = false
 
     private var receivers: HashMap<String, BigInteger> = hashMapOf()
@@ -415,8 +425,13 @@ class SendViewModel : ViewModel() {
         // about an own address, so the notes re-read the live state.
         val inFlight = isSyncInFlight(state)
         if (inFlight != lastFreshnessInFlight) {
+            val ended = lastFreshnessInFlight && !inFlight
             lastFreshnessInFlight = inFlight
             refreshFreshnessNotes()
+            // #873: a full sync round that ends re-checks the reviewed
+            // offer too, the way a push or view refresh does. Warning
+            // only: the reviewed PSBT is never touched.
+            if (ended) recheckReviewedOfferAfterRound()
         }
     }
 
@@ -1162,6 +1177,8 @@ class SendViewModel : ViewModel() {
         // review pays; it is written when a broadcast pays it.
         val pendingLabel = labelDraft?.takeIf { it.address == address }
         reviewedPsbt = ReviewedPsbt(raw.copyOf(), outpoints, address, pendingLabel, reviewedOffer())
+        // #873: a composed PSBT ends the pre-compose swap advisory.
+        _autoSwapAdvisory.value = null
         // #730: the review's offer state starts from the phase the
         // coordinator is in right now - a refresh that already
         // finished while the form was filled says so at open, not
@@ -2002,9 +2019,28 @@ class SendViewModel : ViewModel() {
         }
     }
 
+    /**
+     * #873: To was edited by hand into a non-empty partial or invalid
+     * address. The picked own destination no longer matches what To
+     * shows, so drop its walk record and bump the generation: a
+     * re-walk already running, or a later sync or push, can no longer
+     * swap To or prepare a spend for it. The destination itself is
+     * left alone; the screen keeps Compose disabled until To is a
+     * valid address or is cleared.
+     */
+    fun disarmOwnFreshnessForPartialEdit() {
+        if (ownWalkRecord == null) return
+        ownDestinationJob?.cancel()
+        destinationGeneration++
+        clearOwnFreshness()
+    }
+
     private fun clearOwnFreshness() {
         ownWalkRecord = null
         _destinationFreshness.value = null
+        // #873: the advisory belongs to the swapped address; any change
+        // of destination drops it.
+        _autoSwapAdvisory.value = null
     }
 
     /**
@@ -2080,7 +2116,8 @@ class SendViewModel : ViewModel() {
             val after = currentFreshnessState(record.pubKeys)
             withContext(Dispatchers.Main) {
                 if (generation != destinationGeneration || ownWalkRecord !== record) return@withContext
-                val same = verified && (walk as? FreshWalk.Found)?.address == record.address
+                val found = (walk as? FreshWalk.Found)?.takeIf { verified }
+                val same = found?.address == record.address
                 when {
                     after != FreshnessState.CONFIRMED ->
                         _destinationFreshness.value = freshnessNoteFor(after, label, lastSync)
@@ -2088,8 +2125,67 @@ class SendViewModel : ViewModel() {
                     // the note clears - but the record stays armed for the
                     // next terminal SYNCED ([wakeFormFreshness]).
                     same -> _destinationFreshness.value = null
+                    // #873: before a PSBT is composed, a verified next fresh
+                    // address replaces the used one in To, with a short
+                    // advisory. A composed PSBT is never touched: the review
+                    // keeps its own non-blocking warning.
+                    found != null && found.address != record.address && reviewedPsbt == null &&
+                        found.address !in OwnAddressReservations.heldByOthers(ownAddressClaim) ->
+                        autoSwapUsedOwnDestination(record, found, label)
                     else -> _destinationFreshness.value =
                         freshnessNoteFor(FreshnessState.CHANGED, label, lastSync)
+                }
+            }
+        }
+    }
+
+    /**
+     * #873: move a picked own destination that was used since the pick
+     * to the verified fresh address [found] the re-walk landed on. The
+     * destination fields are set directly, never through the setters,
+     * and only while no PSBT is under review. The walk record follows
+     * the new address, so the next refresh confirms it instead of
+     * flagging it. Amount, fee and source stay as they are;
+     * [prepareSpend] re-reads the form against the new destination.
+     */
+    private fun autoSwapUsedOwnDestination(record: OwnWalkRecord, found: FreshWalk.Found, label: String) {
+        if (reviewedPsbt != null) return
+        destination = Destination.Own(record.collectionId, record.pub.pubKey, found.address, true)
+        address = found.address
+        destinationWalkedIndex = found.index
+        // The label beside To belongs to this same collection, as with a swap.
+        lastConfirmedFromSwap = true
+        ownWalkRecord = OwnWalkRecord(
+            record.generation, record.collectionId, record.pub, found.address, record.start,
+            record.historyKeys, record.exclude, record.pubKeys,
+        )
+        _destinationFreshness.value = null
+        warmOwnOutputScan(found.address)
+        prepareSpend()
+        _autoSwapAdvisory.value = label
+        _destinationNotice.value = R.string.send_freshness_autoswapped
+    }
+
+    /**
+     * #873: a full sync round ended. Re-read the reviewed offer's
+     * evidence and publish STALE or CURRENT on the review card, the
+     * same verdict a terminal inbound refresh publishes. Unreadable
+     * evidence changes nothing. Never blocks, never touches the
+     * reviewed bytes.
+     */
+    private fun recheckReviewedOfferAfterRound() {
+        val offer = reviewedPsbt?.offer ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            val stale = reviewedOfferStale(offer)
+            withContext(Dispatchers.Main) {
+                if (reviewedPsbt?.offer !== offer) return@withContext
+                // #873: a recompose tap is in flight and owns the
+                // CHECKING state; let it publish its own outcome.
+                if (recomposeJob?.isActive == true) return@withContext
+                when (stale) {
+                    null -> Unit
+                    true -> _offerReview.value = OfferReviewState.STALE
+                    false -> _offerReview.value = OfferReviewState.CURRENT
                 }
             }
         }
