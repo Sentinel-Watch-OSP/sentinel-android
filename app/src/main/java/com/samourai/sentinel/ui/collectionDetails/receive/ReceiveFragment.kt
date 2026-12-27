@@ -236,6 +236,9 @@ class ReceiveFragment : Fragment() {
             populateSpinner()
         // #741: re-read Street Mode after recreation and after Settings.
         applyStreetModeToRequestAmounts()
+        // #875: selecting the Receive tab resumes this page without
+        // starting it again, so the resume checks staleness itself.
+        receiveViewModel.onReceiveResumed()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

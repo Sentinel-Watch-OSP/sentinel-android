@@ -1,5 +1,7 @@
 package com.samourai.sentinel.ui.collectionDetails.receive
 
+import android.os.Handler
+import android.os.Looper
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
@@ -111,6 +113,17 @@ class ReceiveViewModel : ViewModel() {
     /** #844: a coordinator round this screen started itself is in flight. */
     internal var selfRefresh = false
 
+    /**
+     * #875: set when this screen has just become visible through its
+     * start callback, which already ran the stale check. The resume
+     * that follows in the same lifecycle pass must not check again.
+     * It is cleared by a main-thread post, so a later resume, such as
+     * the Receive tab being selected again inside the collection
+     * screen, does check.
+     */
+    private var startedInThisPass = false
+    private val clearStartedInThisPass = Runnable { startedInThisPass = false }
+
     @Volatile
     private var currentOfferAddress: String? = null
 
@@ -154,6 +167,8 @@ class ReceiveViewModel : ViewModel() {
     private fun noteProvenSync(collectionId: String) {
         awaitingPostPaymentSync.removeAll { it.collectionId == collectionId }
     }
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     private val offerReservation = OwnAddressReservations.register {
         currentOfferAddress
     }
@@ -243,13 +258,44 @@ class ReceiveViewModel : ViewModel() {
         if (!visible) {
             offerJob?.cancel()
             requestGeneration++
+            startedInThisPass = false
+            mainHandler.removeCallbacks(clearStartedInThisPass)
             return
         }
+        // #875: the resume right after this start belongs to the same
+        // appearance, and this start already checks staleness below.
+        startedInThisPass = true
+        mainHandler.removeCallbacks(clearStartedInThisPass)
+        mainHandler.post(clearStartedInThisPass)
         request?.let {
             // #844: returning to the screen re-triggers when stale.
             requestRefreshIfStale(it.collection.id, it.pub.pubKey)
             requestOffer(it, paymentChecking = paymentRoundInFlight(it.collection.id))
         }
+    }
+
+    /**
+     * #875: the pager keeps the Receive page started while another tab
+     * of the collection screen is showing, so switching to the Receive
+     * tab resumes it without starting it again. That resume is a view
+     * trigger too: when the selected key is stale, ask for the same
+     * single-collection refresh, then check the offer again so an
+     * in-flight refresh shows its waiting note. The resume that follows
+     * a start is skipped, because that start already checked, and a
+     * round already queued or syncing is not asked for again.
+     */
+    internal fun onReceiveResumed() {
+        if (!visible) return
+        if (startedInThisPass) {
+            startedInThisPass = false
+            mainHandler.removeCallbacks(clearStartedInThisPass)
+            return
+        }
+        val current = request ?: return
+        if (!roundInFlight(current.collection.id)) {
+            requestRefreshIfStale(current.collection.id, current.pub.pubKey)
+        }
+        requestOffer(current, paymentChecking = paymentRoundInFlight(current.collection.id))
     }
 
     /**
@@ -264,11 +310,15 @@ class ReceiveViewModel : ViewModel() {
         if (collectionFreshWithin(listOf(pubKey))) return
         // #844: a round already queued or syncing for this collection
         // was started by a payment (or another screen), not by this
-        // one. Asking again coalesces into it, but it must keep the
-        // "Payment detected" label, so it is not marked as our own.
-        if (!roundInFlight(collectionId)) {
-            selfRefresh = true
-        }
+        // one. It must keep the "Payment detected" label, so it is
+        // not marked as our own.
+        // #875: asking again while it runs would mark it requested
+        // again, and the coordinator would run the collection a second
+        // time once the current round ends. Opening the screen asks
+        // once from the offer request and again when the screen starts,
+        // so a round already in flight is left alone.
+        if (roundInFlight(collectionId)) return
+        selfRefresh = true
         inbound.request(listOf(collectionId))
     }
 
@@ -455,6 +505,29 @@ class ReceiveViewModel : ViewModel() {
         }
     }
 
+    /**
+     * #875: a single-collection refresh does not move the process-wide
+     * sync state, so the shared freshness check reads a key proven
+     * earlier in this process as confirmed while that refresh is still
+     * queued or syncing. For Receive, such a refresh of any collection
+     * that holds one of [pubKeys] counts as syncing, so the waiting
+     * note stays until the refresh ends and its result is checked.
+     */
+    private fun receiveFreshnessState(
+        pubKeys: Collection<String>,
+        collectionIds: Collection<String>,
+    ): FreshnessState {
+        val state = currentFreshnessState(pubKeys)
+        if (state == FreshnessState.SYNCING) return state
+        val states = inbound.states.value
+        val refreshing = collectionIds.any { id ->
+            val phase = states[id]?.phase
+            phase == InboundCollectionRefreshCoordinator.Phase.QUEUED ||
+                phase == InboundCollectionRefreshCoordinator.Phase.SYNCING
+        }
+        return if (refreshing) FreshnessState.SYNCING else state
+    }
+
     private suspend fun loadOffer(target: Request): ReceiveOfferResolution {
         val holders = collectionRepository.collectionsSnapshot()
             .flatMap { collection ->
@@ -465,7 +538,8 @@ class ReceiveViewModel : ViewModel() {
         val historyKeys = (holders.map { it.first to it.second.pubKey } +
             (target.collection.id to target.pub.pubKey)).distinct()
         val allPubKeys = (historyKeys.map { it.second } + target.pub.pubKey).distinct()
-        val stateBeforeHistory = currentFreshnessState(allPubKeys)
+        val holderCollectionIds = (historyKeys.map { it.first } + target.collection.id).distinct()
+        val stateBeforeHistory = receiveFreshnessState(allPubKeys, holderCollectionIds)
         if (stateBeforeHistory != FreshnessState.CONFIRMED) {
             return ReceiveOfferResolution.Waiting(stateBeforeHistory, lastGoodSyncOf(allPubKeys))
         }
@@ -489,7 +563,7 @@ class ReceiveViewModel : ViewModel() {
         }
         val beforeWalk = worseFreshness(
             stateBeforeHistory,
-            currentFreshnessState(allPubKeys),
+            receiveFreshnessState(allPubKeys, holderCollectionIds),
         )
         if (beforeWalk != FreshnessState.CONFIRMED) {
             return ReceiveOfferResolution.Waiting(beforeWalk, lastGoodSyncOf(allPubKeys))
@@ -502,8 +576,9 @@ class ReceiveViewModel : ViewModel() {
             val used = address in historyAddresses || address in labelled ||
                 address in reserved || recentlyPaid(address)
             if (used) return ReceiveOfferResolution.NoneFresh
-            if (currentFreshnessState(allPubKeys) != FreshnessState.CONFIRMED) {
-                return ReceiveOfferResolution.Waiting(currentFreshnessState(allPubKeys), lastGoodSyncOf(allPubKeys))
+            val standaloneState = receiveFreshnessState(allPubKeys, holderCollectionIds)
+            if (standaloneState != FreshnessState.CONFIRMED) {
+                return ReceiveOfferResolution.Waiting(standaloneState, lastGoodSyncOf(allPubKeys))
             }
             return ReceiveOfferResolution.Ready(
                 VerifiedReceiveOffer(
@@ -528,7 +603,7 @@ class ReceiveViewModel : ViewModel() {
             reservedAddresses = reserved,
             isRecentlyPaid = recentlyPaid,
             freshnessBefore = beforeWalk,
-            freshnessAfter = { currentFreshnessState(allPubKeys) },
+            freshnessAfter = { receiveFreshnessState(allPubKeys, holderCollectionIds) },
         ).let {
             // #844: the walk's Waiting verdicts carry when the keys were
             // last proven, so the screen can say so.
@@ -634,6 +709,7 @@ class ReceiveViewModel : ViewModel() {
     }
 
     override fun onCleared() {
+        mainHandler.removeCallbacks(clearStartedInThisPass)
         OwnAddressReservations.unregister(offerReservation)
         super.onCleared()
     }
