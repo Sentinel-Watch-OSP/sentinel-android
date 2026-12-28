@@ -257,6 +257,12 @@ class TransactionsFragment : Fragment() {
         else
             setBalance(-1)
         super.onResume()
+        // #879: selecting the Transactions tab resumes this page, so
+        // this is where its toolbar becomes the support action bar.
+        if (_binding != null && ::collection.isInitialized) {
+            setUpToolBar()
+            activity?.invalidateOptionsMenu()
+        }
     }
 
     /**
@@ -360,8 +366,14 @@ class TransactionsFragment : Fragment() {
         }
 
     private fun setUpToolBar() {
-        (activity as SentinelActivity).setSupportActionBar(binding.toolbarCollectionDetails)
-        (activity as SentinelActivity).supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        // #879: only the page on screen owns the support action bar.
+        // Collection updates re-run this on every emission, including
+        // while Transactions is off screen behind Receive or Send.
+        // onResume claims it when Transactions shows.
+        if (isResumed && _binding != null) {
+            (activity as SentinelActivity).setSupportActionBar(binding.toolbarCollectionDetails)
+            (activity as SentinelActivity).supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        }
         binding.toolbarCollectionDetails.title = collection.collectionLabel
         binding.toolbarCollectionDetails.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.mpm_black))
         setBalance(-1)

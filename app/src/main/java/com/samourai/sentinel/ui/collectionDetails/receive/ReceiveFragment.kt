@@ -239,6 +239,12 @@ class ReceiveFragment : Fragment() {
         // #875: selecting the Receive tab resumes this page without
         // starting it again, so the resume checks staleness itself.
         receiveViewModel.onReceiveResumed()
+        // #879: selecting the Receive tab resumes this page, so this is
+        // where its toolbar becomes the support action bar again.
+        if (::toolbar.isInitialized) {
+            setUpToolBar()
+            activity?.invalidateOptionsMenu()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -564,12 +570,19 @@ class ReceiveFragment : Fragment() {
     fun getAddress(): String = displayedOffer?.display?.offer?.address.orEmpty()
 
     private fun setUpToolBar() {
-        (activity as SentinelActivity).setSupportActionBar(toolbar)
+        // #879: only the page on screen owns the support action bar.
+        // ViewPager2 keeps the other pages started, and a collection
+        // update can re-run this while Receive is off screen. Claiming
+        // the action bar then would put this toolbar's menu out of step
+        // with the tab on screen. onResume claims it when Receive shows.
+        if (isResumed) {
+            (activity as SentinelActivity).setSupportActionBar(toolbar)
+            (activity as SentinelActivity).supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        }
         (activity as SentinelActivity).window.statusBarColor =
             ContextCompat.getColor(requireContext(), R.color.mpm_black)
         (activity as SentinelActivity).window.navigationBarColor =
             ContextCompat.getColor(requireContext(), R.color.grey_homeActivity)
-        (activity as SentinelActivity).supportActionBar?.setDisplayHomeAsUpEnabled(true)
         toolbar.title = collection.collectionLabel
         toolbar.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.mpm_black))
     }
