@@ -19,7 +19,7 @@
         android:contentDescription="@null"
         android:importantForAccessibility="no"
         android:scaleType="fitCenter"
-        android:src="@drawable/ic_sentinel_splash_logo" />
+        android:src="@drawable/ic_whats_new_logo" />
 
     <TextView
         android:id="@+id/whats_new_title"

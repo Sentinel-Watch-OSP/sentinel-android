@@ -3,11 +3,12 @@
     {
       "version": "6.1.0-dojobay.1",
       "entries": [
-        "Hide the app as Tasks. Five taps on the Tasks title open it.",
-        "Street Mode hides payment amounts and leaves the miner fee visible.",
-        "The app locks when left idle and clears the unlock secret from memory.",
-        "Receive keeps the address and QR visible, and Copy and Share stay available while it checks.",
-        "Look ahead for missed coins finds coins a Dojo stopped following beyond its gap."
+        "Disguise Sentinel as a simple Tasks app; five taps on the Tasks title open it.",
+        "Overhauled PSBT review screen with a redrawn transaction diagram, clearer destination labels, and exact PSBT export fallback.",
+        "Import watch-only output descriptors with full network and checksum validation.",
+        "Automatic address freshness: when a receive or internal transfer address is used, Sentinel automatically swaps to a fresh one.",
+        "Stronger vault security: automatic idle lock, keystore-sealed PIN protection, and brute-force throttling.",
+        "Dojo gap look-ahead to recover missed coins, one-tap path registration retries, and smoother Tor recovery."
       ]
     }
   ]

@@ -3,12 +3,15 @@ package com.samourai.sentinel.ui.whatsnew
 import android.app.Application
 import android.content.ClipDescription
 import android.content.Context
+import android.graphics.Color
 import android.os.Bundle
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.graphics.drawable.toBitmap
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentActivity
 import com.samourai.sentinel.R
@@ -25,6 +28,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
 
 /**
  * #772: the popup's own behavior. Home's offer path is covered with the
@@ -72,6 +77,41 @@ class WhatsNewDialogTest {
 
         show(activity, store, seenVersion = null)
         assertNull(activity.supportFragmentManager.findFragmentByTag(WhatsNewDialog.TAG))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [24, 26, 34])
+    fun `the logo is the current round Sentinel icon and draws as a circle`() {
+        val activity = host()
+        val store = WhatsNewStore(activity)
+        show(activity, store)
+        val logo = shown(activity).requireDialog().findViewById<ImageView>(R.id.whats_new_logo)
+        val drawable = logo.drawable
+        assertNotNull(drawable)
+        assertEquals(
+            activity.resources.getResourceEntryName(R.drawable.ic_whats_new_logo),
+            activity.resources.getResourceEntryName(
+                shadowOf(drawable).createdFromResId,
+            ),
+        )
+
+        val layout = source(
+            "app/src/main/res/layout/dialog_whats_new.xml",
+            "src/main/res/layout/dialog_whats_new.xml",
+        )
+        assertTrue(layout.contains("@drawable/ic_whats_new_logo"))
+        assertFalse(layout.contains("ic_sentinel_splash_logo"))
+
+        val bitmap = drawable.toBitmap(width = 96, height = 96)
+        // A circle leaves the four corners clear and is opaque just inside the middle of each edge.
+        listOf(1 to 1, 94 to 1, 1 to 94, 94 to 94).forEach { (x, y) ->
+            assertEquals("corner ($x, $y) should be transparent", 0, Color.alpha(bitmap.getPixel(x, y)))
+        }
+        listOf(48 to 8, 48 to 87, 8 to 48, 87 to 48).forEach { (x, y) ->
+            assertTrue("edge ($x, $y) should be opaque", Color.alpha(bitmap.getPixel(x, y)) > 200)
+        }
+        assertTrue(Color.alpha(bitmap.getPixel(48, 48)) > 200)
     }
 
     @Test
@@ -195,6 +235,12 @@ class WhatsNewDialogTest {
         val notice = activity.getSharedPreferences(WhatsNewStore.PREFS_NAME, Context.MODE_PRIVATE)
         assertEquals(setOf(WhatsNewStore.KEY_SEEN_VERSION), notice.all.keys)
         assertEquals("5.1.3-dojobay.12", notice.all[WhatsNewStore.KEY_SEEN_VERSION])
+    }
+
+    private fun source(vararg relative: String): String {
+        val file = relative.map { File(it) }.firstOrNull { it.isFile }
+            ?: error("source not found from ${File(".").absolutePath}: ${relative.toList()}")
+        return file.readText()
     }
 
     private fun host(): WhatsNewHostActivity {
