@@ -7,127 +7,167 @@ refuses any upgrade not signed with the same certificate.
 
 There are two independent checks, and they answer different questions:
 
-1. **The PGP signature on `SHA256SUMS`** proves the maintainers published this
-   exact file. It is checked on a computer, before installing.
+1. **The BIP47 release signatures** prove that two of the three release
+   signers published this exact set of files. You check them on a computer,
+   before installing. The signer list, the payment codes, and the threshold
+   are in [release-signers.md](release-signers.md). The offline checker is
+   [`tools/sentinel-release`](../tools/sentinel-release).
 2. **The APK signing certificate** proves the app was signed with the same key
-   as every earlier Sentinel. It can be checked on a computer with `apksigner`
-   or on the phone with AppVerifier.
+   as every earlier Sentinel since V5.1.0. It can be checked on a computer
+   with `apksigner` or on the phone with AppVerifier.
 
 Neither proves the APK was built from the published source. The SHA-256 of a
 signed APK will not match an unsigned rebuild. To compare them, follow
-[Reproducible builds](#reproducible-builds) below.
+[Reproducible builds](#reproducible-builds) below and
+[reproducible-builds.md](reproducible-builds.md).
+
+A release from 6.1 onward uses the BIP47 flow below. V6.0.0 was signed with
+one PGP key and is covered under [Earlier releases](#earlier-releases).
 
 ## What you need
 
 From the [release page](https://github.com/Sentinel-Watch-OSP/sentinel-android/releases/latest),
-download all three files into one folder:
+download these files into one folder. Names use the release tag, for example
+`v6.1.0`:
 
-- `Sentinel_VX.Y.Z_production.apk`
+- `Sentinel_<tag>_production.apk` (for example `Sentinel_v6.1.0_production.apk`)
+- `sentinel-android-<tag>-source.zip`
 - `SHA256SUMS`
-- `SHA256SUMS.asc`
+- `MESSAGE.txt`
+- `UPDATE-NOTICE.txt`
+- `RELEASE-BIP47-SIGNATURE.<id>.txt` for each signer who signed the attestation
+- `UPDATE-NOTICE-BIP47-SIGNATURE.<id>.txt` for each signer who signed the notice
 
-You also need GnuPG (`gpg`). On Linux it is usually installed already; on macOS
-use GPG Suite or `brew install gnupg`; on Windows use Gpg4win and run the
-commands in its command prompt.
+`<id>` is the id in [release-signers.md](release-signers.md)
+(`maxtannahill`, `tetragrammalol`, `wanderingking`). A release needs valid
+signatures from **2 different** payment codes on that list. One signer is
+not enough, and the same code cannot count twice.
 
-## 1. Get the key and check its fingerprint
-
-The key is not stored in this repository or on the release page. Fetch it from
-the public keyserver, so the key and the files it signs come from different
-places:
-
-```
-gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys 01FEE827374CDE450791DC311077741E06A8C385
-```
-
-If that fails (some networks block the keyserver port), download it over HTTPS
-instead. The same link works in a browser:
+`MESSAGE.txt` is the release attestation. It has no date, and its signatures
+do not expire. The published file is these lines and no others, with no
+trailing newline:
 
 ```
-curl -o sentinel-release.asc "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x01FEE827374CDE450791DC311077741E06A8C385"
-gpg --import sentinel-release.asc
+Sentinel release attestation
+Repo: github.com/Sentinel-Watch-OSP/sentinel-android
+Version: 6.1.0
+Tag: v6.1.0
+Commit: <full commit hash>
+SHA256(SHA256SUMS): <hash of the SHA256SUMS file>
+APK SHA256: <sha256 of the production APK>
+Signing cert SHA256: <APK signing certificate fingerprint>
 ```
 
-Then check the fingerprint:
+`Repo` is `github.com/Sentinel-Watch-OSP/sentinel-android`. `Tag` is a
+lowercase `v` followed by the version (`v6.1.0`). `Signing cert SHA256`
+must be the certificate in step 2.
+
+`UPDATE-NOTICE.txt` binds `MESSAGE.txt` by hash and adds the dates used for
+freshness: `Issued`, and `Expires`, which is 180 days after `Issued`. It is
+signed on its own. Both files are part of the check. The notice is only
+valid inside that window. Once `Expires` has passed, the checker rejects it
+as expired, and it rejects a notice whose `Issued` time is still in the
+future. Either result is a clean rejection. An expired notice can belong to
+a genuine release that was not re-signed, so it does not by itself mean the
+release was tampered with. Do not install from that copy until you have a
+notice that is still inside its window.
+
+You also need Python 3.9 or later (the standard library is enough) and
+`apksigner` from the Android SDK build tools
+(`$ANDROID_HOME/build-tools/<version>/apksigner`) on your `PATH`. The check
+runs offline.
+
+A pre-release tag such as `v6.1.0-dojobay.1` is not a stable-channel
+attestation. `tools/sentinel-release` accepts `v<major>.<minor>.<patch>`,
+and it still accepts the historical capital `V` when it is reading an older
+file such as `V6.0.0`. It rejects a `-dojobay.N` pre-release. Those builds
+are published separately and are not in the stable update notice.
+
+## 1. Check the signatures and the hash chain
+
+From a clone of <https://github.com/Sentinel-Watch-OSP/sentinel-android>:
 
 ```
-gpg --fingerprint 01FEE827374CDE450791DC311077741E06A8C385
+tools/sentinel-release/sentinel-release verify <release dir>
 ```
 
-The output must show this fingerprint, character for character:
+`<release dir>` is the folder of files from the release page, with exactly
+one APK in it. The command reads the signer list in
+[release-signers.md](release-signers.md) and checks, in order:
+
+1. `UPDATE-NOTICE.txt` is well formed and has valid signatures from at least
+   two different pinned payment codes.
+2. `MESSAGE.txt` matches `SHA256(MESSAGE.txt)` in the notice, and itself has
+   valid signatures from at least two different pinned codes. The two texts
+   do not have to be signed by the same two people.
+3. The notice and `MESSAGE.txt` agree on repo, version, tag, and commit.
+4. `SHA256SUMS` matches `SHA256(SHA256SUMS)` in `MESSAGE.txt`, lists that one
+   APK and the source zip, and the APK hash equals `APK SHA256`.
+5. `Signing cert SHA256` is the certificate in step 2.
+6. The APK's size, hash, package name, versionCode, and signer match, and
+   `apksigner` reports that one certificate. A rotated APK is refused. An
+   APK counts as rotated when its v2, v3, and v3.1 signature blocks do not
+   all name the same signer certificate, or when a v3 or v3.1 signer
+   carries a proof-of-rotation lineage or a rotation minimum SDK
+   attribute.
+7. The source zip's hash matches `SHA256SUMS`.
+
+You want a last line that is exactly:
 
 ```
-01FE E827 374C DE45 0791 DC31 1077 741E 06A8 C385
+OK
 ```
 
-Compare it with the copy on <https://sentinel.watch>. If an attacker had
-replaced the key on the keyserver, they would have to replace that too.
+`OK` is printed only when every check above passed and the threshold was met
+on both files. Anything else means stop. Do not install the APK. If a
+signature, a hash, or the certificate does not match, open an issue at
+<https://github.com/tetragrammalol/sentinel-android-dojobay/issues> and say
+which file failed and what the checker printed. Do not attach keys, seeds,
+or wallet files.
 
-This is wanderingking072's key. Its user ID is `WanderingKing072`, with no
-email address. An older user ID with a `samourai.is` email also shows, marked
-as revoked; that is expected. It is still the right key, the same one that signed V5.1.0, V5.1.1, V5.1.1a,
-V5.1.2 and V5.2.0. **The fingerprint is what you check**; a user ID is only a label that
-anyone can put on any key.
+- `FAILED`, or a `REJECTED` line (the tool prints `REJECTED` indented by two
+  spaces), means a signature, a hash, or the APK did not match. `FAILED` is
+  also printed when `UPDATE-NOTICE.txt` has expired, or when its `Issued`
+  time is in the future. That is a clean rejection of a notice outside its
+  validity window, not by itself a sign that the release was tampered with.
+- `METADATA ONLY` and `SIGNED FILES ONLY` are partial checks. They are not
+  `OK`. Passing `--metadata-only` skips `apksigner`. Passing `--signed-only`
+  skips the APK and the source zip.
+- A signature whose payment code is not on the list does not count.
+- Fewer than two valid signatures does not count.
 
-## 2. Check the signature
+Each signer signs the file's exact bytes in Ashigaru (PayNym, Sign message).
+Ashigaru Mobile and Ashigaru Desktop both add a `BIP47:` line. The checker
+accepts those two layouts and rejects anything else. To look at one signature
+file yourself, use Ashigaru Desktop (Tools, Verifier) or Ashigaru Mobile (the
+PayNym message verifier) and confirm the address is that signer's mainnet
+notification address in [release-signers.md](release-signers.md). A testnet
+address never counts. Ashigaru checks one signature. The tool is what checks
+the threshold and the hash chain.
 
-```
-gpg --verify SHA256SUMS.asc SHA256SUMS
-```
-
-You want output that includes these lines:
-
-```
-gpg: Good signature from "WanderingKing072"
-Primary key fingerprint: 01FE E827 374C DE45 0791 DC31 1077 741E 06A8 C385
-```
-
-The line that matters is `Primary key fingerprint:`. It must match the
-fingerprint from step 1, character for character. The name in `Good signature
-from` is only a label; anyone can put any name on a key.
-
-GnuPG will also print:
-
-```
-gpg: WARNING: This key is not certified with a trusted signature!
-```
-
-That warning is normal. It means you have not personally signed the key in
-your keyring, not that anything is wrong. Checking the fingerprint in step 1,
-and again on the `Primary key fingerprint:` line here, is what replaces that.
-
-`BAD signature`, or a signature from any other key, means stop: do not install
-the APK, and please report it as [SECURITY.md](../SECURITY.md) describes.
-
-## 3. Check the APK against the signed hash
+You can also compare the APK hash by eye. `SHA256SUMS` is in `sha256sum`
+format:
 
 ```
 sha256sum -c SHA256SUMS
 ```
 
 On macOS, use `shasum -a 256 -c SHA256SUMS`. On Windows PowerShell, run
-`Get-FileHash Sentinel_VX.Y.Z_production.apk` and compare the hash with the one inside
-`SHA256SUMS` by eye.
-
-You want:
-
-```
-Sentinel_VX.Y.Z_production.apk: OK
-```
-
-`FAILED` means the APK you have is not the one that was signed. Download it
-again; if it still fails, do not install it. If you renamed the APK, the check
-will also fail; use the file name from the release page, as listed in
+`Get-FileHash Sentinel_<tag>_production.apk` and compare it with the line in
+`SHA256SUMS` and with `APK SHA256` in `MESSAGE.txt`. You want the APK line to
+end in `OK`. `FAILED` means this APK is not the file that was signed. If you
+renamed the APK, the check fails too; use the file name listed in
 `SHA256SUMS`.
 
-## 4. Check the APK signing certificate (optional, recommended)
+## 2. Check the APK signing certificate (optional, recommended)
 
 Every Android app is signed with a certificate, and Android will only upgrade
 an app with one signed by the same certificate. Checking it once tells you
 this is the same Sentinel line you may already have installed.
 
-Every official release since V5.1.0 (V5.1.0, V5.1.1, V5.1.1a, V5.1.2 and
-V5.2.0, checked with `apksigner`) has one signer, with this certificate:
+Every official release since V5.1.0 (V5.1.0, V5.1.1, V5.1.1a, V5.1.2,
+V5.2.0 and V6.0.0, checked with `apksigner`) has one signer, with this
+certificate:
 
 | | |
 |---|---|
@@ -153,7 +193,7 @@ the certificate, and some tools show it instead.
 (`$ANDROID_HOME/build-tools/<version>/apksigner`).
 
 ```
-apksigner verify --verbose --print-certs Sentinel_VX.Y.Z_production.apk
+apksigner verify --verbose --print-certs Sentinel_<tag>_production.apk
 ```
 
 For a genuine release the output includes these lines (others, such as the
@@ -212,19 +252,39 @@ the verified new APK, and import the backup.
 From V5.1.0 onwards, every release has the same certificate. If one does not,
 do not install it.
 
-## Older releases
+## Earlier releases
 
-Only V5.2.0 and later releases publish `SHA256SUMS` and `SHA256SUMS.asc` on the
-GitHub release page, so the three-file steps above apply from V5.2.0 onwards.
+V6.0.0 was signed by one PGP key, on `SHA256SUMS.asc`, and was not given
+BIP47 signatures afterward. Check that signature, then the certificate in
+step 2. The key is not stored in this repository. Its fingerprint is:
 
-V5.1.0, V5.1.1, V5.1.1a and V5.1.2 were published with the APK alone. A
-separate signed message was first published in the now-archived
-`APKs-Sentinel` repository. Those GitHub release pages still have only the
-APK, not `SHA256SUMS` or `SHA256SUMS.asc`. For those releases you can still
-check the APK signing certificate with `apksigner` or AppVerifier, as in
-step 4; the certificate SHA-256 must be the same value given above.
+```
+01FE E827 374C DE45 0791 DC31 1077 741E 06A8 C385
+```
 
-The APK file names on older releases keep their original names (for example
+```
+gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys 01FEE827374CDE450791DC311077741E06A8C385
+gpg --fingerprint 01FEE827374CDE450791DC311077741E06A8C385
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c SHA256SUMS
+```
+
+`Good signature` is not enough on its own. The `Primary key fingerprint` line
+must match the fingerprint above, character for character. `BAD signature`,
+or a signature from any other key, means do not install the APK. GnuPG's
+warning that the key is not certified with a trusted signature is normal
+until you have compared that fingerprint yourself.
+
+The user ID is `WanderingKing072`, with no email address. An older user ID
+with a `samourai.is` email shows as revoked. That is expected. The
+fingerprint is what you check. A user ID is only a label.
+
+V5.2.0 published `SHA256SUMS` and `SHA256SUMS.asc` the same way. V5.1.0,
+V5.1.1, V5.1.1a and V5.1.2 were published with the APK alone. A separate
+signed message was first published in the now-archived `APKs-Sentinel`
+repository. Those GitHub release pages still have only the APK. For those
+releases, check the certificate in step 2. The APK file names on older
+releases keep their original names (for example
 `Sentinel_V5.1.2_production.apk`), because renaming a published file would
 break existing download links and Obtainium sources.
 
@@ -289,10 +349,16 @@ unzip -p Sentinel_<tag>_production.apk META-INF/version-control-info.textproto
 
 ### Compare with the CI build (optional)
 
-For each release tag, CI builds the same unsigned production APK and attests
-it with GitHub's build provenance. The attested APK is a workflow artifact,
-not a release asset. It isn't meant to be installed. If you download it, you
-can check where it came from:
+CI attestation is not wired up yet, as
+[reproducible-builds.md](reproducible-builds.md) notes. Until it is, CI does
+not publish an attested unsigned APK, there is no attested artifact to
+compare with, and rebuilding the release yourself is the check to use.
+
+Once attestation is wired up, CI would build the same unsigned production
+APK for each release tag and attest it with GitHub's build provenance. That
+attested APK would be a workflow artifact, not a release asset, and it would
+not be meant to be installed. If you downloaded it, you could check where it
+came from:
 
 ```
 gh attestation verify Sentinel_v6.1.0_production-unsigned.apk --repo Sentinel-Watch-OSP/sentinel-android

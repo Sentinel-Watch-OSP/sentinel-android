@@ -1,3 +1,14 @@
 {
-  "versions": []
+  "versions": [
+    {
+      "version": "6.1.0-dojobay.1",
+      "entries": [
+        "Hide the app as Tasks. Five taps on the Tasks title open it.",
+        "Street Mode hides payment amounts and leaves the miner fee visible.",
+        "The app locks when left idle and clears the unlock secret from memory.",
+        "Receive keeps the address and QR visible, and Copy and Share stay available while it checks.",
+        "Look ahead for missed coins finds coins a Dojo stopped following beyond its gap."
+      ]
+    }
+  ]
 }

@@ -167,8 +167,24 @@ class WhatsNewPolicyTest {
             "app/src/main/assets/whats_new.json",
             "src/main/assets/whats_new.json",
         )
+        val bundled = org.json.JSONObject(asset)
+        assertEquals(setOf("versions"), bundled.keys().asSequence().toSet())
+        val versions = bundled.getJSONArray("versions")
+        assertEquals(1, versions.length())
+        assertEquals("6.1.0-dojobay.1", versions.getJSONObject(0).getString("version"))
         val catalog = WhatsNewCatalog.parse(asset)
         assertNull(catalog.entriesFor("5.1.3-dojobay.16"))
+        assertNull(catalog.entriesFor("6.1.0"))
+        assertEquals(
+            listOf(
+                "Hide the app as Tasks. Five taps on the Tasks title open it.",
+                "Street Mode hides payment amounts and leaves the miner fee visible.",
+                "The app locks when left idle and clears the unlock secret from memory.",
+                "Receive keeps the address and QR visible, and Copy and Share stay available while it checks.",
+                "Look ahead for missed coins finds coins a Dojo stopped following beyond its gap.",
+            ),
+            catalog.entriesFor("6.1.0-dojobay.1"),
+        )
         assertFalse(asset.contains("balance", ignoreCase = true))
         assertFalse(asset.contains("btc", ignoreCase = true))
         assertFalse(asset.contains("sat", ignoreCase = true))
