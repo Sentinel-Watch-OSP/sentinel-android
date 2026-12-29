@@ -1,7 +1,7 @@
 {
   "versions": [
     {
-      "version": "6.1.0-dojobay.2",
+      "version": "6.1.0-dojobay.3",
       "entries": [
         "Disguise Sentinel as a simple Tasks app; five taps on the Tasks title open it.",
         "Overhauled PSBT review screen with a redrawn transaction diagram, clearer destination labels, and exact PSBT export fallback.",

@@ -171,11 +171,12 @@ class WhatsNewPolicyTest {
         assertEquals(setOf("versions"), bundled.keys().asSequence().toSet())
         val versions = bundled.getJSONArray("versions")
         assertEquals(1, versions.length())
-        assertEquals("6.1.0-dojobay.2", versions.getJSONObject(0).getString("version"))
+        assertEquals("6.1.0-dojobay.3", versions.getJSONObject(0).getString("version"))
         val catalog = WhatsNewCatalog.parse(asset)
         assertNull(catalog.entriesFor("5.1.3-dojobay.16"))
         assertNull(catalog.entriesFor("6.1.0"))
         assertNull(catalog.entriesFor("6.1.0-dojobay.1"))
+        assertNull(catalog.entriesFor("6.1.0-dojobay.2"))
         assertEquals(
             listOf(
                 "Disguise Sentinel as a simple Tasks app; five taps on the Tasks title open it.",
@@ -185,7 +186,7 @@ class WhatsNewPolicyTest {
                 "Stronger vault security: automatic idle lock, keystore-sealed PIN protection, and brute-force throttling.",
                 "Dojo gap look-ahead to recover missed coins, one-tap path registration retries, and smoother Tor recovery.",
             ),
-            catalog.entriesFor("6.1.0-dojobay.2"),
+            catalog.entriesFor("6.1.0-dojobay.3"),
         )
         assertFalse(asset.contains("balance", ignoreCase = true))
         assertFalse(asset.contains("btc", ignoreCase = true))

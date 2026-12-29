@@ -274,10 +274,10 @@ class WhatsNewDialogTest {
                         activity.resources.displayMetrics.widthPixels = screen.width
                         activity.resources.displayMetrics.heightPixels = screen.height
                         val dialog = WhatsNewDialog.newInstance(
-                            version = "6.1.0-dojobay.2",
+                            version = "6.1.0-dojobay.3",
                             entries = WhatsNew.catalog(activity)
-                                .entriesFor("6.1.0-dojobay.2").orEmpty(),
-                            address = releaseNotesAddress("6.1.0-dojobay.2"),
+                                .entriesFor("6.1.0-dojobay.3").orEmpty(),
+                            address = releaseNotesAddress("6.1.0-dojobay.3"),
                             secureWindow = false,
                         )
                         dialog.showNow(activity.supportFragmentManager, WhatsNewDialog.TAG)
