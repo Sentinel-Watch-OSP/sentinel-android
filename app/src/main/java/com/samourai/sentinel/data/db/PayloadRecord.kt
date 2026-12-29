@@ -59,6 +59,8 @@ class PayloadRecord internal constructor(
             fileLocks.computeIfAbsent(target.absolutePath) { ReentrantLock() }
 
         private const val SUFFIX = ".payload"
+        internal const val BACKUP_SUFFIX = ".bak"
+        internal const val TEMP_SUFFIX = ".tmp"
 
         /**
          * #786: marker file in the payload folder. It exists while the
@@ -102,9 +104,9 @@ class PayloadRecord internal constructor(
     val file = File("${this.location}${File.separatorChar}$name")
 
     /** Rotated copy of the last known-good payload, used for recovery. */
-    private val backupFile = File("${this.location}${File.separatorChar}$name.bak")
+    internal val backupFile = File(file.path + BACKUP_SUFFIX)
 
-    private val tempFile = File("${this.location}${File.separatorChar}$name.tmp")
+    internal val tempFile = File(file.path + TEMP_SUFFIX)
 
     /**
      * #208: deletes every on-disk copy of this payload - primary, rotated

@@ -27,7 +27,7 @@ internal class LegacySentinelDat(
     private val io: PayloadRecordIo = PlatformPayloadRecordIo,
 ) {
 
-    private val tempFile = File(file.path + ".tmp")
+    private val tempFile = tempFile(file)
 
     /** True when the file is still holding wallet data (plain or encrypted). */
     fun isWaiting(): Boolean {
@@ -255,6 +255,8 @@ internal class LegacySentinelDat(
 
     companion object {
         const val FILE_NAME = "sentinel.dat"
+
+        internal fun tempFile(file: File): File = File(file.path + ".tmp")
 
         private val fileLocks = ConcurrentHashMap<String, ReentrantLock>()
 

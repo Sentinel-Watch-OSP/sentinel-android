@@ -89,6 +89,24 @@ internal fun decide(request: WhatsNewRequest): WhatsNewAction {
 }
 
 /**
+ * Before onboarding or startup writes any data. Clearing app data removes
+ * the stored version and all app data, but Android keeps the package's
+ * install and update times, so those times alone cannot identify a reset.
+ * An upgrade from an older version may have no stored version either;
+ * its existing app data distinguishes it, and its notes stay pending.
+ */
+internal fun recordAtFirstRun(
+    installedVersion: String,
+    seenVersion: String?,
+    installKind: InstallKind,
+    hasAppData: Boolean,
+): Boolean {
+    if (seenVersion != null) return false
+    if (!versionTokenOk(normalizeVersion(installedVersion))) return false
+    return installKind == InstallKind.FRESH || !hasAppData
+}
+
+/**
  * Public release page for this version. Display text only: the app does
  * not open it and does not request it.
  */

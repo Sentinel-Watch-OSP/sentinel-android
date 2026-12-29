@@ -66,16 +66,16 @@ internal object PlaintextSqlite {
         file.delete()
     }
 
+    internal val SIDECAR_SUFFIXES = listOf("-wal", "-shm", "-journal")
+
     fun shredSidecars(file: File) {
-        shred(File(file.path + "-wal"))
-        shred(File(file.path + "-shm"))
-        shred(File(file.path + "-journal"))
+        SIDECAR_SUFFIXES.forEach { shred(File(file.path + it)) }
     }
 
     /** Migration leftovers only. Never the live database or its WAL. */
     fun shredPlaintextResidue(dbFile: File) {
         val parent = dbFile.parentFile ?: return
-        for (suffix in listOf(".plaintext", ".plaintext-old", ".encrypting", ".encrypting-failed")) {
+        for (suffix in DatabaseMigrator.COPY_SUFFIXES) {
             val extra = File(parent, dbFile.name + suffix)
             shred(extra)
             shredSidecars(extra)

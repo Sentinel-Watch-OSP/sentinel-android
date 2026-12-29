@@ -74,6 +74,9 @@ class SentinelApplication : Application() {
         // never go through them (WebUtil).
         OkHttpLogRedaction.install()
 
+        // Before startup creates any settings, databases, or wallet files.
+        com.samourai.sentinel.ui.whatsnew.WhatsNew.initialize(this)
+
         setUpChannels()
         initializeDI()
         repairLauncherEntries()

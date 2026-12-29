@@ -28,7 +28,7 @@ class TaskStore(private val file: File) {
     /** The stored list, or an empty one when there is no file or it can't be read. */
     @Synchronized
     fun load(): List<TaskItem> {
-        if (!file.exists() && !File(file.path + ".bak").exists()) return emptyList()
+        if (!file.exists() && !File(file.path + BACKUP_SUFFIX).exists()) return emptyList()
         return try {
             decode(String(atomic.readFully(), Charsets.UTF_8))
         } catch (e: Exception) {
@@ -61,6 +61,11 @@ class TaskStore(private val file: File) {
     companion object {
         const val VERSION = 1
         const val FILE_NAME = "tasks.json"
+
+        // Android AtomicFile: .bak on older releases, .new from Android 11.
+        internal const val BACKUP_SUFFIX = ".bak"
+        internal const val NEW_SUFFIX = ".new"
+        internal val ATOMIC_SUFFIXES = listOf(BACKUP_SUFFIX, NEW_SUFFIX)
 
         fun forApp(context: Context): TaskStore =
             TaskStore(File(context.applicationContext.filesDir, FILE_NAME))

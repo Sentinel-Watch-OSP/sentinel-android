@@ -60,14 +60,6 @@ class WhatsNewDialog : DialogFragment() {
         }
         val secure = arguments?.getBoolean(ARG_SECURE) == true
         window?.applyScreenshotPolicy(secure)
-        val scroll = dialog?.findViewById<View>(R.id.whats_new_entries_scroll) ?: return
-        scroll.post {
-            val max = (resources.displayMetrics.heightPixels * 0.42f).toInt()
-            if (scroll.height > max && max > 0) {
-                scroll.layoutParams = scroll.layoutParams.apply { height = max }
-                scroll.requestLayout()
-            }
-        }
     }
 
     override fun onCancel(dialog: DialogInterface) {

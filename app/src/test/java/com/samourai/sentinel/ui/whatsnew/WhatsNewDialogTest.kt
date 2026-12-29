@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.ClipDescription
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Rect
+import androidx.test.core.app.ApplicationProvider
+import org.robolectric.RuntimeEnvironment
 import android.os.Bundle
 import android.os.Looper
 import android.view.View
@@ -235,6 +238,139 @@ class WhatsNewDialogTest {
         val notice = activity.getSharedPreferences(WhatsNewStore.PREFS_NAME, Context.MODE_PRIVATE)
         assertEquals(setOf(WhatsNewStore.KEY_SEEN_VERSION), notice.all.keys)
         assertEquals("5.1.3-dojobay.12", notice.all[WhatsNewStore.KEY_SEEN_VERSION])
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [24, 26, 34])
+    fun `both buttons stay fully visible across screen sizes and font scales`() {
+        data class Screen(val name: String, val width: Int, val height: Int, val dpi: Int)
+        val screens = listOf(
+            Screen("1080x2340", 1080, 2340, 440),
+            Screen("1080x2340 landscape", 2340, 1080, 440),
+            Screen("small phone", 640, 960, 320),
+            Screen("small phone landscape", 960, 640, 320),
+        )
+        val failures = ArrayList<String>()
+        val originalQualifiers = RuntimeEnvironment.getQualifiers()
+        try {
+            for (screen in screens) {
+                for (scale in floatArrayOf(1.0f, 1.3f, 2.0f)) {
+                    val density = screen.dpi / 160f
+                    val widthDp = (screen.width / density).toInt()
+                    val heightDp = (screen.height / density).toInt()
+                    val orientation = if (screen.width > screen.height) "land" else "port"
+                    RuntimeEnvironment.setQualifiers(
+                        "w${widthDp}dp-h${heightDp}dp-${orientation}-${screen.dpi}dpi",
+                    )
+                    RuntimeEnvironment.setFontScale(scale)
+                    val app = ApplicationProvider.getApplicationContext<Application>()
+                    app.resources.displayMetrics.widthPixels = screen.width
+                    app.resources.displayMetrics.heightPixels = screen.height
+                    storeRememberReset(app)
+                    val controller = Robolectric.buildActivity(WhatsNewHostActivity::class.java).setup()
+                    val activity = controller.get()
+                    try {
+                        activity.resources.displayMetrics.widthPixels = screen.width
+                        activity.resources.displayMetrics.heightPixels = screen.height
+                        val dialog = WhatsNewDialog.newInstance(
+                            version = "6.1.0-dojobay.2",
+                            entries = WhatsNew.catalog(activity)
+                                .entriesFor("6.1.0-dojobay.2").orEmpty(),
+                            address = releaseNotesAddress("6.1.0-dojobay.2"),
+                            secureWindow = false,
+                        )
+                        dialog.showNow(activity.supportFragmentManager, WhatsNewDialog.TAG)
+                        idle(activity)
+                        idle(activity)
+                        val d = dialog.requireDialog()
+                        val label = "${screen.name}, font ${scale}"
+                        val root = d.findViewById<ViewGroup>(R.id.whats_new_root)
+                        if (activity.resources.configuration.fontScale != scale) {
+                            failures += "${label}: activity font scale was ${activity.resources.configuration.fontScale}"
+                        }
+                        val rects = ArrayList<Rect>()
+                        for (id in listOf(R.id.whats_new_copy, R.id.whats_new_dismiss)) {
+                            val button = d.findViewById<TextView>(id)
+                            val name = activity.resources.getResourceEntryName(id)
+                            val loc = IntArray(2)
+                            button.getLocationOnScreen(loc)
+                            val rect = Rect(loc[0], loc[1], loc[0] + button.width, loc[1] + button.height)
+                            rects += rect
+                            val visible = Rect()
+                            val shownPart = button.getGlobalVisibleRect(visible)
+                            val text = button.layout
+                            val textFits = text != null &&
+                                text.height <= button.height - button.compoundPaddingTop - button.compoundPaddingBottom + 1 &&
+                                (0 until text.lineCount).all { line ->
+                                    text.getEllipsisCount(line) == 0 &&
+                                        text.getLineWidth(line) <= button.width - button.compoundPaddingLeft -
+                                        button.compoundPaddingRight + 1
+                                }
+                            val insideRoot = isInsideAncestors(button)
+                            if (button.visibility != View.VISIBLE || !button.isShown ||
+                                button.width <= 0 || button.height < (32 * density).toInt() ||
+                                !shownPart || visible.width() < button.width || visible.height() < button.height ||
+                                rect.left < 0 || rect.top < 0 ||
+                                rect.right > screen.width || rect.bottom > screen.height ||
+                                !insideRoot || !textFits
+                            ) {
+                                failures += "${label}: ${name} rect=${rect} visible=${visible} " +
+                                    "inside=${insideRoot} textFits=${textFits} " +
+                                    "textHeight=${text?.height} root=${describe(root)}"
+                            }
+                        }
+                        if (Rect.intersects(rects[0], rects[1])) {
+                            failures += "${label}: buttons overlap: ${rects}"
+                        }
+                        val scroll = d.findViewById<View>(R.id.whats_new_entries_scroll)
+                        val entriesList = d.findViewById<ViewGroup>(R.id.whats_new_entry_list)
+                        if (entriesList.childCount != 6) {
+                            failures += "${label}: expected six entries, got ${entriesList.childCount}"
+                        }
+                        if (scroll.height <= 0 || scroll.width <= 0) {
+                            failures += label + ": entries scroll area has no size: " + describe(root)
+                        }
+                        if (scroll.parent !== root) {
+                            failures += "${label}: entries are not in the dialog root"
+                        }
+                    } finally {
+                        controller.close()
+                    }
+                }
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(1.0f)
+            RuntimeEnvironment.setQualifiers(originalQualifiers)
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    private fun isInsideAncestors(view: View): Boolean {
+        var child = view
+        var top = 0
+        var left = 0
+        while (true) {
+            val parent = child.parent as? View ?: return true
+            top += child.top - (if (parent is android.widget.ScrollView) parent.scrollY else 0)
+            left += child.left
+            if (top < 0 || left < 0 || top + view.height > parent.height || left + view.width > parent.width) {
+                return false
+            }
+            if (parent.id == R.id.whats_new_root) return true
+            child = parent
+        }
+    }
+
+    private fun describe(root: ViewGroup): String {
+        val parts = ArrayList<String>()
+        for (i in 0 until root.childCount) {
+            val c = root.getChildAt(i)
+            parts += "${c.javaClass.simpleName}[${c.top}..${c.bottom}]"
+        }
+        val loc = IntArray(2)
+        root.getLocationOnScreen(loc)
+        return "y=${loc[1]} h=${root.height} w=${root.width} " + parts.joinToString(" ")
     }
 
     private fun source(vararg relative: String): String {

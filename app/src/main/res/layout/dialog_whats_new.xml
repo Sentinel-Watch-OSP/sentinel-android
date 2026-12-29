@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.samourai.sentinel.ui.whatsnew.WhatsNewDialogLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/whats_new_root"
     android:layout_width="match_parent"
@@ -40,10 +40,17 @@
         android:scrollbars="vertical">
 
         <LinearLayout
-            android:id="@+id/whats_new_entry_list"
+            android:id="@+id/whats_new_scroll_content"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical" />
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:id="@+id/whats_new_entry_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
     </ScrollView>
 
     <TextView
@@ -68,6 +75,7 @@
         tools:text="https://example.invalid/release" />
 
     <LinearLayout
+        android:id="@+id/whats_new_actions"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="end"
@@ -90,4 +98,4 @@
             android:text="@string/whats_new_dismiss"
             android:textColor="@color/green_ui_2" />
     </LinearLayout>
-</LinearLayout>
+</com.samourai.sentinel.ui.whatsnew.WhatsNewDialogLayout>
