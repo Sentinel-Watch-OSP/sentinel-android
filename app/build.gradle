@@ -393,7 +393,7 @@ implementation 'it.unimi.dsi:fastutil:8.3.0'   // boltzmann public API exposes f
     testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.1'
     // The android.jar used for unit tests stubs org.json to throw
     // "not mocked", so tests that parse JSON need the real implementation.
-    testImplementation 'org.json:json:20260814'
+    testImplementation 'org.json:json:20261213'
     androidTestImplementation 'androidx.test.ext:junit:1.1.3'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.4.0'
 

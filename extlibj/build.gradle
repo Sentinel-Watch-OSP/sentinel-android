@@ -13,7 +13,7 @@ plugins {
 dependencies {
     api 'org.apache.commons:commons-lang3:3.22.0'
     api "commons-codec:commons-codec:1.17.1"
-    api "org.json:json:20260814"
+    api "org.json:json:20261213"
     api project(':bitcoinj')
     api project(':xmanager-protocol')
     api "com.auth0:java-jwt:3.18.2"
