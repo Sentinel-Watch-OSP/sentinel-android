@@ -351,7 +351,7 @@ implementation 'it.unimi.dsi:fastutil:8.3.0'   // boltzmann public API exposes f
     }
 
     implementation 'com.squareup.okhttp3:okhttp:4.12.1'
-    implementation 'com.squareup.okhttp3:logging-interceptor:4.12.1'
+    implementation 'com.squareup.okhttp3:logging-interceptor:5.5.1'
     implementation 'com.jakewharton.timber:timber:4.7.1'
 
     // AndroidX libs
