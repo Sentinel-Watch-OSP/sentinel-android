@@ -11,7 +11,7 @@ dependencies {
     api 'com.google.guava:guava:33.7.2-android'
     api 'net.jcip:jcip-annotations:1.0'
     api 'com.lambdaworks:scrypt:1.4.0'
-    api 'org.slf4j:slf4j-api:1.7.36'
+    api 'org.slf4j:slf4j-api:2.0.20'
 
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.slf4j:slf4j-jdk14:1.7.32'
