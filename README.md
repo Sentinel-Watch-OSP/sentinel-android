@@ -77,29 +77,111 @@ Obtainium.
    https://github.com/Sentinel-Watch-OSP/sentinel-android
    ```
 
-   Leave "Include prereleases" off unless you want a release-candidate build.
-   Release candidates are published as pre-releases of the same app, signed
-   with the same certificate, so they upgrade in place. Each release carries
-   exactly one APK, so no APK filter is needed.
+   Leave "Include prereleases" off. Release candidates are published as
+   pre-releases on the community fork,
+   [tetragrammalol/sentinel-android-dojobay](https://github.com/tetragrammalol/sentinel-android-dojobay/releases),
+   not here. They are staging builds of **Sentinel Beta**
+   (`com.samourai.sentinel.staging`), signed with the fork's own key,
+   not with the production certificate below. Sentinel Beta is a separate
+   app: it installs beside Sentinel and does not upgrade it. Each release here
+   carries exactly one APK, so no APK filter is needed.
 
-2. **By hand.** Download `Sentinel_VX.Y.Z_production.apk` from the
+2. **By hand.** Download the production APK from the
    [website](https://sentinel.watch/download) or from the [latest GitHub
    release](https://github.com/Sentinel-Watch-OSP/sentinel-android/releases/latest),
    verify it (below), and open it on the phone. Android will ask you to allow
-   installs from the app you opened it with.
+   installs from the app you opened it with. From 6.1 the file is named
+   `Sentinel_vX.Y.Z_production.apk`, for example
+   `Sentinel_v6.1.0_production.apk`. V6.0.0 and earlier keep the capital
+   `V` they were published with, for example
+   `Sentinel_V6.0.0_production.apk`.
 
 Staging builds published as `v5.1.3-dojobay.N` were historical
 pre-releases. They are not production releases.
 
 ## Verify the APK
 
-Every release attaches three files:
+### From 6.1
+
+From 6.1, each release attaches the APK, the source zip, `SHA256SUMS`,
+`MESSAGE.txt`, `UPDATE-NOTICE.txt`, and the BIP47 signature files:
 
 | File | What it is |
 |---|---|
-| `Sentinel_VX.Y.Z_production.apk` | the app |
-| `SHA256SUMS` | the SHA-256 hash of the APK |
-| `SHA256SUMS.asc` | an OpenPGP signature over `SHA256SUMS` |
+| `Sentinel_<tag>_production.apk` | the app, for example `Sentinel_v6.1.0_production.apk` |
+| `sentinel-android-<tag>-source.zip` | the source at the release tag, for example `sentinel-android-v6.1.0-source.zip` |
+| `SHA256SUMS` | the SHA-256 hashes of the APK and the source zip |
+| `MESSAGE.txt` | the release attestation: tag, commit, hashes and signing certificate |
+| `UPDATE-NOTICE.txt` | the update notice, which binds `MESSAGE.txt` by hash and carries the issue and expiry dates |
+| `RELEASE-BIP47-SIGNATURE.<id>.txt` | a signer's BIP47 signature over `MESSAGE.txt` |
+| `UPDATE-NOTICE-BIP47-SIGNATURE.<id>.txt` | a signer's BIP47 signature over `UPDATE-NOTICE.txt` |
+
+`<tag>` is the release tag, a lowercase `v` followed by the version, for
+example `v6.1.0`. `<id>` is the signer's id in
+[`docs/release-signers.md`](docs/release-signers.md): `maxtannahill`,
+`tetragrammalol` or `wanderingking`. A release needs valid signatures
+from 2 different payment codes on that list, on `MESSAGE.txt` and on
+`UPDATE-NOTICE.txt`. One signer is not enough, and the same code cannot
+count twice.
+
+In short, download every file from the release page into one folder, then
+from a clone of this repository run:
+
+```
+tools/sentinel-release/sentinel-release verify <release dir>
+```
+
+`<release dir>` is the folder holding the release files, with exactly one
+APK in it. The checker needs Python 3.9 or later and `apksigner` from the
+Android SDK build tools, and it runs offline. You want a last line that is
+exactly `OK`. Anything else means stop: do not install the APK.
+
+You can also compare the APK hash by eye, in the same folder:
+
+```
+sha256sum -c SHA256SUMS
+```
+
+On macOS, use `shasum -a 256 -c SHA256SUMS`. You want the APK line to end
+in `OK`. This checks the hash only; the signatures are checked by the
+command above.
+
+The APK itself is signed with an Android signing certificate, the same one for
+every release since V5.1.0 (subject `CN=Wandering King 072`). Its SHA-256,
+which Obtainium and AppVerifier use, is:
+
+```
+79655c78081589e256d098f737d32b54788bff1ad1d8f66b131a6a5316d21894
+```
+
+Check it with `apksigner verify --print-certs Sentinel_<tag>_production.apk`, or on the
+phone with AppVerifier, which shows it as
+`79:65:5C:78:08:15:89:E2:56:D0:98:F7:37:D3:2B:54:78:8B:FF:1A:D1:D8:F6:6B:13:1A:6A:53:16:D2:18:94`.
+
+[`docs/verifying.md`](docs/verifying.md) explains each step, what the warnings
+mean, and both certificate checks in full.
+
+Two limits worth knowing:
+
+- From 6.1, trust rests on the release signers' payment codes in
+  [`docs/release-signers.md`](docs/release-signers.md). **Check the payment
+  codes and their mainnet notification addresses, not the names.**
+- A signed release APK will never have the same SHA-256 as an APK you
+  build yourself, because your build is unsigned (or signed with a
+  different key). To check that a release was built from the tagged
+  source, rebuild it from the tag in the pinned container and compare it
+  with the signed release, ignoring the signature, as
+  [`docs/verifying.md`](docs/verifying.md) describes. A mismatch outside
+  the container can come from the JDK or the build environment, so it is
+  not by itself proof of tampering.
+
+### Earlier releases
+
+V6.0.0 and V5.2.0 were signed with one OpenPGP key, on `SHA256SUMS.asc`,
+and were not given BIP47 signatures afterward. Each attached three files:
+the APK (`Sentinel_V6.0.0_production.apk` or
+`Sentinel_V5.2.0_production.apk`), `SHA256SUMS` and `SHA256SUMS.asc`.
+Check that signature, then the certificate above.
 
 The signature is made with this key, published on the
 [Ubuntu keyserver](https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x01FEE827374CDE450791DC311077741E06A8C385).
@@ -120,34 +202,13 @@ sha256sum -c SHA256SUMS
 
 You want `Good signature` from the fingerprint above, and `OK` beside the APK.
 
-The APK itself is signed with an Android signing certificate, the same one for
-every release since V5.1.0 (subject `CN=Wandering King 072`). Its SHA-256,
-which Obtainium and AppVerifier use, is:
+The key belongs to wanderingking072 and signed the releases from V5.1.0 to
+V6.0.0. Its user ID is `WanderingKing072`; an older `samourai.is` user ID
+shows as revoked, which is expected. **Check the fingerprint, not the
+name.**
 
-```
-79655c78081589e256d098f737d32b54788bff1ad1d8f66b131a6a5316d21894
-```
-
-Check it with `apksigner verify --print-certs Sentinel_VX.Y.Z_production.apk`, or on the
-phone with AppVerifier, which shows it as
-`79:65:5C:78:08:15:89:E2:56:D0:98:F7:37:D3:2B:54:78:8B:FF:1A:D1:D8:F6:6B:13:1A:6A:53:16:D2:18:94`.
-
-[`docs/verifying.md`](docs/verifying.md) explains each step, what the warnings
-mean, and both certificate checks in full.
-
-Two limits worth knowing:
-
-- The key belongs to wanderingking072 and has signed every release since
-  V5.1.0. Its user ID is `WanderingKing072`; an older `samourai.is` user ID
-  shows as revoked, which is expected. **Check the fingerprint, not the
-  name.** It is published here, on the website, and in every release.
-- A signed release APK will never have the same SHA-256 as an APK you
-  build yourself, because your build is unsigned (or signed with a
-  different key). To check that a release was built from the tagged
-  source, build the unsigned production release APK, sign it with a
-  throwaway key, and compare as [`docs/verifying.md`](docs/verifying.md)
-  describes. A mismatch can come from the JDK or the build environment,
-  so it is not by itself proof of tampering.
+V5.1.0, V5.1.1, V5.1.1a and V5.1.2 were published with the APK alone. For
+those releases, check the certificate above.
 
 ## Upgrading
 

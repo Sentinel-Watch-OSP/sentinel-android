@@ -9,11 +9,15 @@ includes the leading `v`, for example `release-notes/v5.1.3-dojobay.5.md`.
 GitHub's generated notes (pull requests and issues since the previous tag)
 follow that file.
 
-A tag with a pre-release suffix — a hyphen after the version numbers,
-including `-dojobay.` — is published as a pre-release. A tag with no suffix
+A tag with a pre-release suffix (a hyphen after the version numbers,
+including `-dojobay.`) is published as a pre-release. A tag with no suffix
 is a full release.
 
-The signed APK and `SHA256SUMS.txt` are attached to that release.
+From 6.1, a stable release carries the signed production APK, the source
+zip, `SHA256SUMS`, `MESSAGE.txt`, `UPDATE-NOTICE.txt` and the BIP47
+signature files. Pre-releases on the community fork attach the signed
+staging APK and `SHA256SUMS.txt`. See [`README.md`](../README.md#verify-the-apk)
+for details.
 
 ## In-app What's new
 
@@ -23,7 +27,8 @@ When the release has changes a person would notice, add them to
 
 - `version` is the tag without the leading `v`. It has to match
   `versionName` exactly, or the popup does not appear.
-- `entries` is three to five short lines, in plain language.
+- `entries` is a few short lines, in plain language, usually three to
+  five. v6.1.0 has six entries.
 - No amounts, balances, account ids, or keys. The popup can be on
   screen while Street mode is on.
 - A release that is only bug fixes gets no entry. The popup stays hidden.

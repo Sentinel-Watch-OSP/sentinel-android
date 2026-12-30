@@ -17,7 +17,7 @@ The id is used in signature file names, for example `RELEASE-BIP47-SIGNATURE.wan
 Each signer signs two texts per release, byte for byte as published:
 
 - `MESSAGE.txt`, the release attestation. It names the tag, the commit, `SHA256(SHA256SUMS)`, the APK hash and the APK signing certificate. Its signatures never expire.
-- `UPDATE-NOTICE.txt`, the update notice the in-app updater reads. It binds `MESSAGE.txt` by hash and adds the issue and expiry dates. It is re-signed about every 150 days when no release has shipped.
+- `UPDATE-NOTICE.txt`, the signed update notice intended for a future in-app updater. Sentinel 6.1 does not include an in-app updater, but the offline checker verifies this file. It binds `MESSAGE.txt` by hash and adds the issue and expiry dates. It is re-signed about every 150 days when no release has shipped.
 
 Sign each file's exact contents in Ashigaru (PayNym → Sign message) and save the whole signed-message block as the signature file. Ashigaru Mobile and Ashigaru Desktop both append a blank line and `BIP47: <payment code>`; Ashigaru Desktop also adds a first line, `Ashigaru BIP47 signed message:`. Both layouts are accepted.
 
@@ -25,14 +25,14 @@ Sign each file's exact contents in Ashigaru (PayNym → Sign message) and save t
 
 Release tags use a lowercase `v`: `v<major>.<minor>.<patch>`, so 6.1.0 is tagged `v6.1.0` (settled in #823). The `Tag` line in `MESSAGE.txt` and `UPDATE-NOTICE.txt` is the tag exactly as created, for example `Tag: v6.1.0`. Release candidates keep the `-dojobay.N` suffix, for example `v6.1.0-dojobay.1`; they're published as pre-releases and never appear in the stable notice.
 
-The in-app updater builds each download URL from the onion address compiled into the app plus the notice's tag, under `/releases/<tag>/`. It checks that the tag matches `v<major>.<minor>.<patch>` and that the file name matches a fixed pattern, so a mirror can't point the app at another host or path. `V6.0.0` keeps its capital `V` as published; a `Tag` with a capital `V` is only accepted when verifying older files, never written for a new release.
+A future in-app updater will build each download URL from the onion address compiled into the app plus the notice's tag, under `/releases/<tag>/`. It will check that the tag matches `v<major>.<minor>.<patch>` and that the file name matches a fixed pattern, so a mirror can't point the app at another host or path. `V6.0.0` keeps its capital `V` as published; a `Tag` with a capital `V` is only accepted when verifying older files, never written for a new release.
 
 The APK is published as `Sentinel_<tag>_production.apk`, for example `Sentinel_v6.1.0_production.apk`; `V6.0.0` was published as `Sentinel_V6.0.0_production.apk`.
 
 ## How to verify
 
 - Ashigaru Desktop (Tools → Verifier) or Ashigaru Mobile (the PayNym message verifier), checking that the address is the one listed above.
-- `tools/sentinel-release` in this repository, which applies the same rules as the in-app updater.
+- `tools/sentinel-release` in this repository, which applies the rules defined for a future in-app updater.
 
 ## Changing this list
 
@@ -40,7 +40,7 @@ Adding or removing a signer, or changing the threshold, takes effect only when t
 
 ## Machine-readable copy
 
-Tools and the app read the block below. It must match the table above and [the schema](../tools/sentinel-release/schema/release-signers.schema.json); `tools/sentinel-release` tests fail if it doesn't, or if an address isn't what its payment code derives to.
+The release tool reads the block below. It must match the table above and [the schema](../tools/sentinel-release/schema/release-signers.schema.json); `tools/sentinel-release` tests fail if it doesn't, or if an address isn't what its payment code derives to.
 
 <!-- signer-list:begin -->
 ```json

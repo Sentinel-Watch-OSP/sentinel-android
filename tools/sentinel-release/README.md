@@ -1,6 +1,6 @@
 # sentinel-release
 
-A small command-line tool for Sentinel release files. It builds `SHA256SUMS`, `MESSAGE.txt` and `UPDATE-NOTICE.txt`, and verifies a release with the same rules the in-app updater will use. It runs offline, needs only Python 3.9 or later (standard library only) and never holds a key. The only network access is `verify --remote`, which talks to the onion mirror through Tor and nothing else.
+A small command-line tool for Sentinel release files. It builds `SHA256SUMS`, `MESSAGE.txt` and `UPDATE-NOTICE.txt`, and verifies a release with the same rules a future in-app updater will use. Sentinel 6.1 does not include an in-app updater. It runs offline, needs only Python 3.9 or later (standard library only) and never holds a key. The only network access is `verify --remote`, which talks to the onion mirror through Tor and nothing else.
 
 ## Commands
 
@@ -39,13 +39,13 @@ tools/sentinel-release/sentinel-release signers
 
 Release tags use a lowercase `v`: `v<major>.<minor>.<patch>`, so 6.1.0 is `v6.1.0` (settled in #823). `message` and `notice` write `Tag: v6.1.0`, and the source zip is named `sentinel-android-v6.1.0-source.zip`. `message --tag` refuses a capital `V`.
 
-When verifying, a `Tag` with the historical capital `V` (`V6.1.0`, as `V6.0.0` was tagged) is still accepted in `MESSAGE.txt` and `UPDATE-NOTICE.txt`, and so is a source zip named with it. The notice and `MESSAGE.txt` must still name the same tag, and `--prepare` looks up the tag exactly as written.
+When verifying, a `Tag` with the historical capital `V` (`V5.2.0` or `V6.0.0`, as those releases were tagged) is still accepted in `MESSAGE.txt` and `UPDATE-NOTICE.txt`, and so is a source zip named with it. The notice and `MESSAGE.txt` must still name the same tag, and `--prepare` looks up the tag exactly as written.
 
 Release candidates are tagged `v<major>.<minor>.<patch>-dojobay.N`, for example `v6.1.0-dojobay.1`. They're published as pre-releases and never appear in the stable notice, so the tool rejects them.
 
 APK file names follow the published release assets, `Sentinel_<tag>_production.apk`, for example `Sentinel_v6.1.0_production.apk` (and `Sentinel_V6.0.0_production.apk` for the historical `V6.0.0`). The tool takes the APK name as given rather than deriving or checking it against the tag: `SHA256SUMS` and the notice's `APK file` must name the same file, which must be a plain `.apk` name.
 
-The app builds each download URL from the onion address compiled into the app plus the tag from the notice, under `/releases/<tag>/`. It checks that the tag is `v<major>.<minor>.<patch>`, and that the file name matches a fixed pattern, so a mirror can't point it at another host or path.
+A future in-app updater will build each download URL from the onion address compiled into the app plus the tag from the notice, under `/releases/<tag>/`. It will check that the tag is `v<major>.<minor>.<patch>`, and that the file name matches a fixed pattern, so a mirror can't point it at another host or path.
 
 A release directory holds the APK, the source zip, `SHA256SUMS`, `MESSAGE.txt`, `UPDATE-NOTICE.txt` and the signature files, named `RELEASE-BIP47-SIGNATURE.<id>.txt` and `UPDATE-NOTICE-BIP47-SIGNATURE.<id>.txt` with the ids from `docs/release-signers.md`.
 
