@@ -1,6 +1,6 @@
 # Sentinel 6.0 test plan (stability pass)
 
-**Build under test:** `tetragrammalol/sentinel-android-dojobay` (minSdk 24, targetSdk 33). The same plan applies to 6.0.0 and later builds on this repository. See `README.md` for suite notes and expected failures.
+**Build under test:** `Sentinel-Watch-OSP/sentinel-android` (minSdk 24, targetSdk 33). The same plan applies to 6.0.0 and later builds on this repository. See `README.md` for suite notes and expected failures.
 **Baseline:** V5.1.2 (production, `com.samourai.sentinel`, versionCode 55).
 **Goal:** a stable 6.0. Later this gets split into a repeatable regression suite and change-specific plans.
 
@@ -18,7 +18,7 @@
 - **Data:** the throwaway testnet wallets "My Wallet" (Ashigaru pairing) and "Cold Storage" (one vpub), plus random throwaway vpubs/tpubs/zpubs made from discarded seeds. Secrets (pairing payload, its password, Dojo API key, app PIN) never go into notes, screenshots or issues.
 - **Spending:** the tester composes partially signed Bitcoin transactions (PSBTs). Signing is always done by a human in Ashigaru. The tester only broadcasts a transaction a human has signed and asked to be broadcast.
 - **Evidence:** a screenshot (emulator gRPC capture, which works on FLAG_SECURE screens), `adb logcat` for the app's PID, and the APK SHA-256 for each run.
-- **Per run output:** a pass/fail summary table (ID, result, note) plus one `.md` issue draft per new bug, written for `tetragrammalol/sentinel-android-dojobay`, with steps, expected vs actual, build, device and evidence. The tester doesn't post anything; a maintainer decides what goes up.
+- **Per run output:** a pass/fail summary table (ID, result, note) plus one `.md` issue draft per new bug, written for `Sentinel-Watch-OSP/sentinel-android`, with steps, expected vs actual, build, device and evidence. The tester doesn't post anything; a maintainer decides what goes up.
 - **Order:** P0 cases first, then the smoke subset across the matrix, then P1/P2, then the monkey runs.
 
 ### Exit criteria for a stable 6.0
@@ -124,7 +124,7 @@ The PIN is 5–8 digits (AccessFactory). Lock timeout is 15 min. No wrong-attemp
 | PIN-03 | Length limits | PIN-01 flow | 4 digits, then 9 digits | ✓ only appears at 5+. No more than 8 digits accepted | P1 | M | |
 | PIN-04 | Unlock with the right PIN | PIN set | Launch, enter PIN | Home opens | P0 | M | |
 | PIN-05 | Wrong PIN | PIN set | Enter a wrong PIN | Rejected, field cleared, can retry. No crash | P0 | M | |
-| PIN-06 | Many wrong attempts | PIN set | 20 wrong PINs | Behaviour noted. No lockout exists in code, so flag it to the maintainers (confirm) | P1 | M | |
+| PIN-06 | Many wrong attempts | PIN set | 20 wrong PINs | Behavior noted. No lockout exists in code, so flag it to the maintainers (confirm) | P1 | M | |
 | PIN-07 | Change the PIN | PIN set | Old PIN → new → confirm | Only the new PIN works | P0 | M | |
 | PIN-08 | Turn the PIN off | PIN set | Toggle off (needs the PIN) | No prompt on the next launch | P1 | M | |
 | PIN-09 | Scramble on | PIN set | Enable Scramble PIN entry, lock | Digits shuffled, and differently each time. The right PIN still works | P1 | M | |

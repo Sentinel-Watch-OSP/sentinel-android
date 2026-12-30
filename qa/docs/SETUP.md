@@ -16,7 +16,7 @@ You can follow the steps by hand, or give the whole file to an AI coding assista
 
 ## Steps
 
-You'll be testing **Sentinel**, a watch-only Bitcoin wallet, from **`tetragrammalol/sentinel-android-dojobay`**. Set everything up on your own computer, run the emulator headless, and work through the steps below in order. Note when each step is done, and anything that blocks you.
+You'll be testing **Sentinel**, a watch-only Bitcoin wallet, from **`Sentinel-Watch-OSP/sentinel-android`**. Set everything up on your own computer, run the emulator headless, and work through the steps below in order. Note when each step is done, and anything that blocks you.
 
 ### Rules (these apply all the time)
 1. **Testnet only** (testnet4). Never use mainnet keys or funds.
@@ -25,7 +25,7 @@ You'll be testing **Sentinel**, a watch-only Bitcoin wallet, from **`tetragramma
 4. **Only broadcast a transaction you've signed in Ashigaru,** and only when you mean to. Compose partially signed Bitcoin transactions (PSBTs) in the test setup, but never sign there.
 5. **Don't change the app's Dojo pairing** (re-pair, remove it or edit it) unless a test needs it and you've taken a backup.
 6. **Back up the app's data before any risky test,** such as an upgrade, an erase, a restore, process death or a stress run, and know how to restore it (step 5).
-7. **Draft issues before posting them.** Write each issue as a draft for `tetragrammalol/sentinel-android-dojobay` and read it through for secrets before you post it. Use real issue numbers you've checked and no placeholders. An assistant should never post to GitHub itself.
+7. **Draft issues before posting them.** Write each issue as a draft for `Sentinel-Watch-OSP/sentinel-android` and read it through for secrets before you post it. Use real issue numbers you've checked and no placeholders. An assistant should never post to GitHub itself.
 8. **A follow-up to a closed issue becomes a new issue** that links to the old one, such as "Follow-up to #NNN", using the real number.
 9. **Don't start testing a new pre-release until you've decided to.** An assistant should wait for your go-ahead.
 
@@ -66,7 +66,7 @@ You'll be testing **Sentinel**, a watch-only Bitcoin wallet, from **`tetragramma
    Use it for three-button and gesture navigation, and for the API 34 permission cases. Switch between the two with `adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton` or `…navbar.gestural`. Only run one emulator at a time if memory is tight.
 
 4. **Build and install the app.**
-   - Clone `https://github.com/tetragrammalol/sentinel-android-dojobay`, check out the commit or tag you want to test (default: `master`), and write `sdk.dir` to `local.properties`.
+   - Clone `https://github.com/Sentinel-Watch-OSP/sentinel-android`, check out the commit or tag you want to test (default: `master`), and write `sdk.dir` to `local.properties`.
    - Run `./gradlew :app:assembleStagingDebug` (Gradle 8.14.3 through the wrapper).
    - The APK is under `app/build/outputs/apk/staging/debug/`. Record its SHA-256, the commit, `versionName` and `versionCode`.
    - Install it with `adb install -r <apk>`. The package is `com.samourai.sentinel.staging`.
@@ -120,7 +120,7 @@ You'll be testing **Sentinel**, a watch-only Bitcoin wallet, from **`tetragramma
     Testnet4 confirmations can take a day or more, so check back on them later rather than waiting.
 
 ### Watching for releases
-11. **Release watch.** Set up a scheduled job that checks `https://api.github.com/repos/tetragrammalol/sentinel-android-dojobay/releases` every 2 hours, including pre-releases.
+11. **Release watch.** Set up a scheduled job that checks `https://api.github.com/repos/Sentinel-Watch-OSP/sentinel-android/releases` every 2 hours, including pre-releases.
     - Record the releases you've already seen in a small state file.
     - When a new tag appears, report the tag, the date (in your time zone), the release notes and the APK asset.
     - **Don't download or test it until you've decided to.**

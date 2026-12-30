@@ -121,7 +121,7 @@ OK
 `OK` is printed only when every check above passed and the threshold was met
 on both files. Anything else means stop. Do not install the APK. If a
 signature, a hash, or the certificate does not match, open an issue at
-<https://github.com/tetragrammalol/sentinel-android-dojobay/issues> and say
+<https://github.com/Sentinel-Watch-OSP/sentinel-android/issues> and say
 which file failed and what the checker printed. Do not attach keys, seeds,
 or wallet files.
 
