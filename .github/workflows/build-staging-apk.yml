@@ -265,8 +265,12 @@ jobs:
       # ANDROID_RELEASE_KEYSTORE_BASE64, ANDROID_RELEASE_STORE_PASSWORD,
       # ANDROID_RELEASE_KEY_ALIAS, ANDROID_RELEASE_KEY_PASSWORD.
       # Debug artifacts above stay on ANDROID_DEBUG_KEYSTORE_BASE64.
+      # Only the community fork publishes signed staging builds from tags.
+      # On Sentinel-Watch-OSP/sentinel-android a tag build skips this step,
+      # so it does not fail on the missing signing secrets, and the
+      # production APK stays unsigned in CI.
       - name: Install release signing key
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') && github.repository == 'tetragrammalol/sentinel-android-dojobay'
         shell: bash
         env:
           ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
@@ -323,7 +327,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REPOSITORY" == "tetragrammalol/sentinel-android-dojobay" ]]; then
             if [[ -z "${CI_RELEASE_KEYSTORE:-}" ]]; then
               echo "::error::Refusing to publish ${GITHUB_REF_NAME}. CI_RELEASE_KEYSTORE is not set, so the APK would be unsigned."
               exit 1
@@ -369,7 +373,7 @@ jobs:
 
           base=$(basename "$apk")
           badging=$("$aapt" dump badging "$apk")
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REPOSITORY" == "tetragrammalol/sentinel-android-dojobay" ]]; then
             if [ "$base" != "app-staging-release.apk" ]; then
               echo "::error::Tag publish expects a signed app-staging-release.apk (got $base)."
               exit 1
@@ -490,7 +494,7 @@ jobs:
             app/build/outputs/mapping/productionRelease/mapping.txt
 
       - name: Upload staging release APK
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') && github.repository == 'tetragrammalol/sentinel-android-dojobay'
         # v7.0.2
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -503,7 +507,10 @@ jobs:
 
   release:
     name: Publish APK to GitHub Releases
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Stable releases on Sentinel-Watch-OSP/sentinel-android are published by
+    # hand with the signed production APK, so this job runs only on the
+    # community fork.
+    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'tetragrammalol/sentinel-android-dojobay'
     needs: build
     runs-on: ubuntu-26.04
     timeout-minutes: 10

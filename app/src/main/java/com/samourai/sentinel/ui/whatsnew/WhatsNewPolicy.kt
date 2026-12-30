@@ -112,5 +112,14 @@ internal fun recordAtFirstRun(
  */
 internal fun releaseNotesAddress(version: String): String {
     val normalized = normalizeVersion(version)
-    return "https://github.com/tetragrammalol/sentinel-android-dojobay/releases/tag/v$normalized"
+    // A stable release (MAJOR.MINOR.PATCH, no suffix) is published on the
+    // organization repository. Pre-releases with a suffix stay on the fork.
+    val repository = if (STABLE_VERSION.matches(normalized)) {
+        "Sentinel-Watch-OSP/sentinel-android"
+    } else {
+        "tetragrammalol/sentinel-android-dojobay"
+    }
+    return "https://github.com/$repository/releases/tag/v$normalized"
 }
+
+private val STABLE_VERSION = Regex("^[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}$")
