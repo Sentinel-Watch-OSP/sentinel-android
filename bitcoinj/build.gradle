@@ -14,7 +14,7 @@ dependencies {
     api 'org.slf4j:slf4j-api:1.7.36'
 
     testImplementation 'junit:junit:4.13.2'
-    testImplementation 'org.slf4j:slf4j-jdk14:1.7.32'
+    testImplementation 'org.slf4j:slf4j-jdk14:2.0.20'
     testImplementation 'com.fasterxml.jackson.core:jackson-databind:2.23.0'
 }
 
