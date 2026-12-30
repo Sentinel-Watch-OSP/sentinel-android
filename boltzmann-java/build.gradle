@@ -10,7 +10,7 @@ dependencies {
     implementation 'com.fasterxml.jackson.core:jackson-databind:2.23.0'
     // slf4j-api only. logback-classic's default console appender wrote every
     // debug line to Android logcat (#564). The app binds slf4j-nop.
-    implementation 'org.slf4j:slf4j-api:1.7.36'
+    implementation 'org.slf4j:slf4j-api:2.0.20'
 
     testImplementation 'junit:junit:4.13.2'
 }
