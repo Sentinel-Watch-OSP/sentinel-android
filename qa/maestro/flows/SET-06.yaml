@@ -7,7 +7,7 @@ tags:
 - backup
 - clipboard
 properties:
-  plan: 'SET-06: Corrupt (truncated) backup: clear error, nothing changed'
+  plan: 'SET-06: Corrupt (truncated) backup: import options appear; error on Start; nothing imported (accepted for 6.0.0)'
   expect: pass
 ---
 - runFlow: ../subflows/open_settings.yaml
@@ -17,19 +17,33 @@ properties:
     timeout: 30000
 - tapOn: "Import Sentinel Backup"
 - extendedWaitUntil: { visible: { id: "importPastePayloadBtn" }, timeout: 20000 }
+# Accepted for 6.0.0 per Max: a truncated backup still shows the import
+# checkboxes and options. The error appears when Start is pressed. A
+# developer follow-up after 6.0.0 will add earlier corrupt-backup
+# detection and a clearer message.
 - runScript: { file: ../scripts/js/clip_set.js, env: { TEXT: "${DUMMY_BACKUP_TRUNC}" }, label: "clipboard = truncated dummy backup" }
 - tapOn: { id: "importPastePayloadBtn" }
 - waitForAnimationToEnd: { timeout: 5000 }
 - runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: SET-06-truncated, optional: true } } ] }
-- runFlow:
-    when: { visible: { id: "importPasswordInput" } }
-    commands:
-      - tapOn: { id: "importPasswordInput" }
-      - inputText: "x-wrong"
-      - tapOn: { id: "importStartBtn" }
-      - waitForAnimationToEnd: { timeout: 10000 }
+- extendedWaitUntil: { visible: { id: "importPasswordInput" }, timeout: 15000 }
+- tapOn: { id: "importPasswordInput" }
+- inputText: "x-wrong"
+- hideKeyboard
+- scrollUntilVisible:
+    element: { id: "importStartBtn" }
+    direction: DOWN
+    timeout: 10000
+- assertVisible: { id: "importCollections", label: "Import collections option shown" }
+- assertVisible: { id: "importPrefs", label: "Import Preferences option shown" }
+- assertVisible: { id: "importDojo", label: "Import Dojo option shown" }
+- assertVisible: { id: "importClearExisting", label: "Clear existing collections option shown" }
+- assertVisible: { id: "importStartBtn", label: "Start remains available" }
+- tapOn: { id: "importStartBtn" }
+- extendedWaitUntil:
+    visible: { id: "textinput_error", text: "Incorrect password, please try again" }
+    timeout: 60000
+    label: "Error after Start"
 - assertNotVisible: { text: "Imported.*" }
-- assertNotVisible: { id: "importCollections", label: "Import options never offered" }
 - runScript: { file: ../scripts/js/clip_set.js, env: { TEXT: " " }, label: "clear clipboard" }
 - back
 - runFlow: ../subflows/home_basic.yaml

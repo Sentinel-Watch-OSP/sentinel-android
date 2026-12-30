@@ -21,7 +21,11 @@ class PreviewStateTest {
         assertFalse(preview.contains("lateinit var utxoList"))
         assertTrue(preview.contains("sweep_preview_arg_pubkey"))
         assertTrue(preview.contains("sweep_preview_arg_utxos"))
-        assertTrue(preview.contains("sweep_preview_arg_wif"))
+        // #810: the WIF is no longer an argument; the preview reads the
+        // key from the in-process holder by its non-secret session id.
+        assertFalse(preview.contains("sweep_preview_arg_wif"))
+        assertTrue(preview.contains("ARG_SESSION"))
+        assertTrue(preview.contains("SweepKeyHolder.get("))
         assertTrue(preview.contains("fun hasPreviewState()"))
         assertTrue(preview.contains("if (!hasPreviewState())"))
     }

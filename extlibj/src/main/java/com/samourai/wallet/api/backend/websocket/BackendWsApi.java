@@ -4,6 +4,7 @@ import com.samourai.wallet.api.backend.websocket.beans.*;
 import com.samourai.wallet.util.JSONUtils;
 import com.samourai.wallet.util.MessageListener;
 import com.samourai.wallet.util.RandomUtil;
+import com.samourai.wallet.util.StrictJsonScreen;
 import com.samourai.wallet.util.oauth.OAuthManager;
 import com.samourai.wallet.websocketClient.IWebsocketClient;
 import com.samourai.wallet.websocketClient.IWebsocketClientListener;
@@ -14,6 +15,8 @@ import org.slf4j.LoggerFactory;
 public class BackendWsApi {
   private static final Logger log = LoggerFactory.getLogger(BackendWsApi.class);
   private static final JSONUtils jsonUtils = JSONUtils.getInstance();
+  /** #575: largest websocket message parsed (one block or one transaction). */
+  static final int WS_MAX_MESSAGE_CHARS = 512 * 1024;
 
   private static final String URL_INV = "/inv";
 
@@ -183,7 +186,9 @@ public class BackendWsApi {
       log.debug("ws: onMessage: "+msg);
     }
     try {
-      JSONObject jsonObject = new JSONObject(msg);
+      // #575: screened before org.json and Jackson (size, depth, values,
+      // strict syntax). A refusal is an exception like any other bad frame.
+      JSONObject jsonObject = StrictJsonScreen.parseObject(msg, WS_MAX_MESSAGE_CHARS);
       String op = jsonObject.getString("op");
       if (WSResponseOperator.BLOCK.getValue().equals(op)) {
         // block

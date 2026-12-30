@@ -2,16 +2,16 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
 
     <item android:id="@+id/menu_share_as_text"
-        android:title="Share as text" />
+        android:title="@string/menu_share_as_text" />
 
     <item android:id="@+id/menu_save_as_text_file"
-        android:title="Save as text file" />
+        android:title="@string/menu_save_as_text_file" />
 
     <item android:id="@+id/menu_share_psbt"
-        android:title="Share as psbt" />
+        android:title="@string/menu_share_psbt" />
 
     <item android:id="@+id/menu_save_as_psbt"
         android:icon="@drawable/ic_file_export"
-        android:title="Save as psbt file" />
+        android:title="@string/menu_save_as_psbt" />
 
 </menu>

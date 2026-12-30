@@ -1,0 +1,33 @@
+# After the live deposit confirmed (txid 1d522ccd..., 6+ confs). Dojo was
+# already removed by TOR-S4, so a Home pull may not show a sync banner
+# ("No server configured."). The earlier 05:23 refresh already wrote the
+# 1e6-sat coin (then unconfirmed). After confirmation the available total
+# should stay 0.30 BTC. Against #612: no Send poll required for the amount
+# to stay; this records the Send figure after confirmation. Never Broadcast.
+appId: ${APP_ID}
+name: SENDMAX-ARRIVING-CONFIRMED
+tags: [p0, send, sendmax, rc3]
+---
+- runFlow: ../subflows/home.yaml
+- runFlow: ../subflows/wait_sync_idle.yaml
+- takeScreenshot: SENDMAX-ARRIVING-CONFIRMED-home
+- runFlow:
+    file: ../subflows/open_collection.yaml
+    env: { COLLECTION: "A0" }
+- tapOn: { id: "bottom_nav_send" }
+- scrollUntilVisible:
+    element: { id: "composeBtn" }
+    direction: DOWN
+    timeout: 30000
+- extendedWaitUntil: { visible: { id: "composeBtn" }, timeout: 30000 }
+- extendedWaitUntil:
+    visible: { id: "totalBTC", text: "[0-9.]+ BTC" }
+    timeout: 60000
+- copyTextFrom: { id: "totalBTC" }
+- evalScript:
+    script: "${output.afterSats = Math.round(parseFloat(String(maestro.copiedText).replace(/[^0-9.]/g,''))*1e8)}"
+    label: "A0 Send total after the deposit confirmed"
+- takeScreenshot: SENDMAX-ARRIVING-CONFIRMED-send
+- assertTrue:
+    condition: ${output.afterSats >= 30000000 && output.afterSats < 30100000}
+    label: "A0 Send total still 0.30 BTC after the 1e6-sat deposit confirmed"

@@ -1,6 +1,7 @@
 package com.samourai.sentinel.ui.webview
 
 import com.samourai.sentinel.tor.EnumTorState
+import com.samourai.sentinel.ui.settings.NetworkRowLiveliness
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -51,6 +52,7 @@ class ExplorerProbeCoordinator(
     private var retryJob: Job? = null
     private var generation: Int = 0
     private var checkStartedAtMs: Long? = null
+    private var retrying = false
 
     /** A visit. The retry count starts over, and [refresh] may open a socket. */
     fun onScreenStart() {
@@ -63,6 +65,7 @@ class ExplorerProbeCoordinator(
     fun onScreenStop() {
         screenVisible = false
         checkStartedAtMs = null
+        retrying = false
         cancel()
     }
 
@@ -74,28 +77,46 @@ class ExplorerProbeCoordinator(
     }
 
     fun refresh(request: ExplorerProbeRequest) {
+        if (!request.torLive) {
+            // #648: Tor is being verified or its circuits rotate. Nothing
+            // from before it counts: the attempt in flight is dropped (the
+            // generation bump discards its result, whatever it was), the
+            // remembered probe is forgotten so no hours-old green is held,
+            // and no new probe starts until liveness is verified.
+            cancelRetry()
+            cancelInFlight()
+            repository.forgetProbe()
+            session = null
+            attempt = null
+            outcome = ExplorerProbeOutcome.PENDING
+            checkStartedAtMs = null
+            retrying = false
+            return
+        }
         val resolution = request.resolution
         val base = ExplorerBinding.probeBase(resolution)
         val key = explorerProbeKey(resolution)
         val ready = request.ready
         val endpoint = request.socksEndpoint?.takeIf { it.isNotBlank() }
         val sessionNow = if (ready && endpoint != null) {
-            Session(request.socksGeneration, endpoint)
+            Session(request.socksGeneration, endpoint, request.livenessEpoch)
         } else {
             null
         }
         val previous = session
         // The first look at an already-running Tor session is not a
-        // change. Dropping the cached check here would flash Checking…
-        // every time the screen opened. A later generation or port is.
-        val torChanged = previous != null && previous != sessionNow
+        // change. A brief not-ready gap (sessionNow == null) is also
+        // not a change: dropping the cache there would flash amber
+        // every time SOCKS was still unpublished. A later generation
+        // or port, once both sides are known, is a real restart.
+        val torChanged = previous != null && sessionNow != null && previous != sessionNow
         if (torChanged) {
             autoRetries = 0
             cancelRetry()
             inFlight?.let { flight ->
                 ExplorerProbeLog.abort(
                     flight.base,
-                    if (sessionNow == null) "tor-not-ready" else "socks-changed",
+                    "socks-changed",
                     endpoint ?: "none",
                 )
             }
@@ -108,6 +129,13 @@ class ExplorerProbeCoordinator(
         if (!ready || key == null || base == null || endpoint == null) {
             attempt = null
             if (key == null || base == null) cancelInFlight()
+            if (key != null && canHoldLastGreen(key, request)) {
+                if (checkStartedAtMs == null) checkStartedAtMs = now()
+                if (shouldKeepLastGreen(key, request)) {
+                    outcome = ExplorerProbeOutcome.REACHABLE
+                    return
+                }
+            }
             outcome = if (
                 resolution is ExplorerBinding.ExplorerResolution.Bound &&
                 ready &&
@@ -117,7 +145,8 @@ class ExplorerProbeCoordinator(
             } else {
                 ExplorerProbeOutcome.PENDING
             }
-            if (outcome != ExplorerProbeOutcome.PENDING) checkStartedAtMs = null
+            if (outcome != ExplorerProbeOutcome.PENDING) clearCheckClockIfIdle()
+            else if (checkStartedAtMs == null) checkStartedAtMs = now()
             return
         }
         attempt = Attempt(key, base, endpoint)
@@ -134,15 +163,19 @@ class ExplorerProbeCoordinator(
         val decision = ExplorerProbeMemory.decide(record, key, now())
         when (decision.plan) {
             ExplorerProbeMemory.Plan.USE_FRESH -> {
-                if (inFlight != null) cancelInFlight()
                 outcome = decision.outcome
-                checkStartedAtMs = null
+                clearCheckClockIfIdle()
                 val age = if (record != null && record.key == key) now() - record.atMillis else 0L
                 ExplorerProbeLog.cacheHit(base, decision.outcome.name, age)
+                // Re-verify a still-green row in the background.
+                // A fresh timeout must not open another socket yet.
+                if (decision.outcome == ExplorerProbeOutcome.REACHABLE) {
+                    startIfIdle(key, base, endpoint)
+                }
             }
             ExplorerProbeMemory.Plan.REPROBE_KEEPING_LAST -> {
                 outcome = decision.outcome
-                checkStartedAtMs = null
+                clearCheckClockIfIdle()
                 startIfIdle(key, base, endpoint)
             }
             ExplorerProbeMemory.Plan.PROBE_UNKNOWN -> {
@@ -161,15 +194,15 @@ class ExplorerProbeCoordinator(
      * and a refresh does not call this.
      */
     fun retry(request: ExplorerProbeRequest) {
-        val health = health(request).health
-        if (!explorerRowRetryable(health)) return
+        if (!showRetry(request)) return
         if (!request.ready) return
         val key = explorerProbeKey(request.resolution) ?: return
         val base = ExplorerBinding.probeBase(request.resolution) ?: return
         val endpoint = request.socksEndpoint?.takeIf { it.isNotBlank() } ?: return
         repository.forgetProbe()
+        retrying = true
         markChecking(resetClock = true)
-        session = Session(request.socksGeneration, endpoint)
+        session = Session(request.socksGeneration, endpoint, request.livenessEpoch)
         attempt = Attempt(key, base, endpoint)
         cancelRetry()
         cancelInFlight()
@@ -183,16 +216,87 @@ class ExplorerProbeCoordinator(
     }
 
     fun health(request: ExplorerProbeRequest): ExplorerHealthState {
-        val torReady = request.ready
-        val inProgress = request.torState == EnumTorState.STARTING ||
-            (request.torState == EnumTorState.ON && !torReady)
+        val decision = liveliness(request)
+        val bootstrappingOrDown =
+            !request.torLive ||
+                request.torState == EnumTorState.OFF ||
+                request.torState == EnumTorState.STOPPING ||
+                request.torState == EnumTorState.STARTING ||
+                (request.torState == EnumTorState.ON && request.torProgress in 1..99)
+        // After 60s in an ON-not-ready gap (or a lapsed re-check
+        // while still ready), show "Could not confirm" instead of
+        // keeping last green or masking it as "Tor starting".
+        if (!bootstrappingOrDown &&
+            decision.phase == NetworkRowLiveliness.Phase.GRACE_EXCEEDED
+        ) {
+            val bound = request.resolution as? ExplorerBinding.ExplorerResolution.Bound
+            return ExplorerHealthState(
+                ExplorerHealth.UNCONFIRMED,
+                bound?.let { ExplorerBinding.hostLabel(it) },
+            )
+        }
+        val key = explorerProbeKey(request.resolution)
+        val keepGreen = key != null && shouldKeepLastGreen(key, request)
+        val torReady = request.ready || keepGreen
+        val inProgress = !keepGreen && (
+            request.torState == EnumTorState.STARTING ||
+                (request.torState == EnumTorState.ON && !request.ready)
+            )
+        val probe = if (keepGreen) {
+            ExplorerProbeOutcome.REACHABLE
+        } else {
+            outcome
+        }
         return explorerHealth(
             resolution = request.resolution,
             torReady = torReady,
             torInProgress = inProgress,
-            proxyAvailable = !request.socksEndpoint.isNullOrBlank(),
-            probe = outcome,
+            proxyAvailable = !request.socksEndpoint.isNullOrBlank() || keepGreen,
+            probe = probe,
         )
+    }
+
+    fun checkingCue(request: ExplorerProbeRequest): Boolean = false
+
+    internal fun liveliness(request: ExplorerProbeRequest): NetworkRowLiveliness.Decision {
+        val key = explorerProbeKey(request.resolution)
+        val confirmed = repository.lastConfirmed()?.takeIf { key != null && it.key == key }
+        val hardFailure = !retrying && outcome == ExplorerProbeOutcome.UNREACHABLE
+        return NetworkRowLiveliness.decide(
+            hardFailure = hardFailure,
+            confirmedAtMillis = confirmed?.atMillis,
+            checkingSinceMillis = checkStartedAtMs,
+            now = now(),
+            retrying = retrying,
+        )
+    }
+
+    fun showRetry(request: ExplorerProbeRequest): Boolean {
+        val state = health(request)
+        return explorerRowRetryable(state.health, liveliness(request).showRetry)
+    }
+
+    private fun canHoldLastGreen(key: String, request: ExplorerProbeRequest): Boolean {
+        if (!request.torLive) return false
+        if (request.torState == EnumTorState.OFF || request.torState == EnumTorState.STOPPING) {
+            return false
+        }
+        if (request.torState == EnumTorState.STARTING ||
+            (request.torState == EnumTorState.ON && request.torProgress in 1..99)
+        ) {
+            return false
+        }
+        val confirmed = repository.lastConfirmed() ?: return false
+        return confirmed.key == key
+    }
+
+    private fun shouldKeepLastGreen(key: String, request: ExplorerProbeRequest): Boolean {
+        if (!canHoldLastGreen(key, request)) return false
+        // A not-ready gap with no clock is not idle-after-success.
+        // The caller starts the clock first, then this can hold green.
+        if (!request.ready && checkStartedAtMs == null) return false
+        val confirmed = repository.lastConfirmed() ?: return false
+        return NetworkRowLiveliness.holdLastGood(confirmed.atMillis, checkStartedAtMs, now())
     }
 
     private fun paintRemembered(key: String) {
@@ -201,10 +305,14 @@ class ExplorerProbeCoordinator(
             ExplorerProbeMemory.Plan.USE_FRESH,
             ExplorerProbeMemory.Plan.REPROBE_KEEPING_LAST -> {
                 outcome = decision.outcome
-                checkStartedAtMs = null
+                clearCheckClockIfIdle()
             }
             ExplorerProbeMemory.Plan.PROBE_UNKNOWN -> markChecking()
         }
+    }
+
+    private fun clearCheckClockIfIdle() {
+        if (inFlight == null) checkStartedAtMs = null
     }
 
     private fun markChecking(resetClock: Boolean = false) {
@@ -274,6 +382,7 @@ class ExplorerProbeCoordinator(
         } ?: return false
         outcome = stored
         checkStartedAtMs = null
+        retrying = false
         repository.rememberProbe(key, stored, now(), socksGeneration, endpoint)
         return true
     }
@@ -340,7 +449,7 @@ class ExplorerProbeCoordinator(
     private fun elapsedMs(startedNs: Long): Long =
         ((elapsedNow() - startedNs).coerceAtLeast(0L)) / 1_000_000L
 
-    private data class Session(val generation: Int, val endpoint: String)
+    private data class Session(val generation: Int, val endpoint: String, val livenessEpoch: Int = 0)
 
     private data class Attempt(val key: String, val base: String, val endpoint: String)
 
@@ -359,11 +468,19 @@ data class ExplorerProbeRequest(
     val torProgress: Int,
     val socksEndpoint: String?,
     val socksGeneration: Int,
+    /**
+     * #648: false while Tor is verified after a resume or rotates its
+     * circuits. A cached ON + 100 + endpoint is then not [ready].
+     */
+    val torLive: Boolean = true,
+    /** #648: the liveness epoch. A change is a new session for the probe. */
+    val livenessEpoch: Int = 0,
 ) {
     val ready: Boolean
         get() = torState == EnumTorState.ON &&
             torProgress == 100 &&
-            !socksEndpoint.isNullOrBlank()
+            !socksEndpoint.isNullOrBlank() &&
+            torLive
 }
 
 internal fun explorerProbeKey(resolution: ExplorerBinding.ExplorerResolution): String? {

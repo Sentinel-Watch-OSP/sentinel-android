@@ -32,6 +32,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -298,6 +299,152 @@ class DojoVersionHeaderTest {
             server.enqueue(r)
             client.newCall(pairingLoginRequest(localPairing)).execute().use { assertNull(readPairingLogin(it)) }
         }
+    }
+
+    //
+    // Calls inside commitPairedDojo and clearDojo. A reply from the old
+    // Dojo that lands between two of their steps must not survive.
+    //
+
+    /**
+     * Runs [action] once, the first time the pref [name] is about to be
+     * written (the listener fires before the write), while [block] is
+     * in progress on this thread.
+     */
+    private fun onFirstWrite(name: String, action: () -> Unit, block: () -> Unit) {
+        var fired = false
+        val hook = object : Preferences.SharedPrefsListener {
+            override fun onSharedPrefChanged(property: KProperty<*>) {
+                if (fired || property.name != name) return
+                fired = true
+                action()
+            }
+        }
+        prefs.addListener(hook)
+        try {
+            block()
+        } finally {
+            prefs.removeListener(hook)
+        }
+        assertTrue("$name was never written", fired)
+    }
+
+    private fun oldDojoReplies(version: String) {
+        server.enqueue(answer(version = version))
+        runBlocking { api.getFees().close() }
+    }
+
+    @Test
+    fun `commitPairedDojo saves the login's version after the endpoint switch`() {
+        // The old Dojo answers just before its endpoint is replaced. Its
+        // answer is still current at that point, so it is saved, and the
+        // login's version must be written after it.
+        onFirstWrite("apiEndPointTor", { oldDojoReplies("1.0.0") }) {
+            dojo.commitPairedDojo(newPayload, newUrl, "1.29.3")
+        }
+        assertEquals("1.29.3", prefs.dojoReportedVersion)
+        assertEquals(newUrl, prefs.apiEndPoint)
+        assertEquals(newUrl, prefs.apiEndPointTor)
+    }
+
+    @Test
+    fun `commitPairedDojo writes the login's version last, after both endpoints`() {
+        val writesInOrder = mutableListOf<String>()
+        val record = object : Preferences.SharedPrefsListener {
+            override fun onSharedPrefChanged(property: KProperty<*>) {
+                writesInOrder += property.name
+            }
+        }
+        prefs.addListener(record)
+        try {
+            dojo.commitPairedDojo(newPayload, newUrl, "1.29.3")
+        } finally {
+            prefs.removeListener(record)
+        }
+        val version = writesInOrder.lastIndexOf(DojoReportedVersion.KEY)
+        assertTrue("version not written", version >= 0)
+        assertTrue(writesInOrder.indexOf("apiEndPointTor") in 0 until version)
+        assertTrue(writesInOrder.indexOf("apiEndPoint") in 0 until version)
+        assertEquals("1.29.3", prefs.dojoReportedVersion)
+    }
+
+    @Test
+    fun `commitPairedDojo drops the previous pairing's tokens before the endpoint moves`() {
+        // A refresh that ran between the endpoint switch and the new
+        // login's tokens would read the old Dojo's refresh token and
+        // post it to the new endpoint (#709).
+        prefs.authorization = "access-previous"
+        prefs.refreshToken = "refresh-previous"
+        val writesInOrder = mutableListOf<String>()
+        val record = object : Preferences.SharedPrefsListener {
+            override fun onSharedPrefChanged(property: KProperty<*>) {
+                writesInOrder += property.name
+            }
+        }
+        prefs.addListener(record)
+        try {
+            dojo.commitPairedDojo(newPayload, newUrl, "1.29.3")
+        } finally {
+            prefs.removeListener(record)
+        }
+        assertEquals("", prefs.authorization)
+        assertEquals("", prefs.refreshToken)
+        val endpoint = writesInOrder.indexOf("apiEndPointTor")
+        assertTrue(endpoint >= 0)
+        assertTrue(writesInOrder.indexOf("authorization") in 0 until endpoint)
+        assertTrue(writesInOrder.indexOf("refreshToken") in 0 until endpoint)
+    }
+
+    @Test
+    fun `setDojo drops the previous pairing's tokens before the endpoint moves`() {
+        // Backup import (setDojo) switched the endpoint and kept the old
+        // pairing's tokens until its login answered, so a request in that
+        // gap carried the old Dojo's token to the imported one (#709).
+        prefs.authorization = "access-previous"
+        prefs.refreshToken = "refresh-previous"
+        val writesInOrder = mutableListOf<String>()
+        val record = object : Preferences.SharedPrefsListener {
+            override fun onSharedPrefChanged(property: KProperty<*>) {
+                writesInOrder += property.name
+            }
+        }
+        prefs.addListener(record)
+        try {
+            runBlocking {
+                try {
+                    withTimeout(30_000) { dojo.setDojo(newPayload).close() }
+                } catch (_: ApiService.ApiNotConfigured) {
+                    // ApiNotConfigured extends Throwable, not Exception:
+                    // the onion login cannot be sent without Tor here.
+                } catch (_: Exception) {
+                    // The login it sends afterwards cannot reach the
+                    // onion; the writes before it are what is checked.
+                }
+            }
+        } finally {
+            prefs.removeListener(record)
+        }
+        assertEquals("", prefs.authorization)
+        assertEquals("", prefs.refreshToken)
+        val endpoint = writesInOrder.indexOf("apiEndPoint")
+        assertTrue("endpoint not written: $writesInOrder", endpoint >= 0)
+        assertTrue(writesInOrder.indexOf("authorization") in 0 until endpoint)
+        assertTrue(writesInOrder.indexOf("refreshToken") in 0 until endpoint)
+        val tor = writesInOrder.indexOf("apiEndPointTor")
+        assertTrue(tor < 0 || writesInOrder.indexOf("authorization") < tor)
+    }
+
+    @Test
+    fun `a reply that lands while clearDojo nulls the URLs does not survive the unpair`() {
+        prefs.refreshToken = "synthetic-refresh"
+        DojoReportedVersion.setFromPairingLogin(prefs, "1.0.0")
+        // The version was already cleared when this reply is saved, but
+        // the Dojo URL is still set, so the answer looks current.
+        onFirstWrite("apiEndPoint", { oldDojoReplies("1.29.9") }) {
+            dojo.clearDojo()
+        }
+        assertNull(prefs.apiEndPoint)
+        assertNull(prefs.dojoReportedVersion)
     }
 
     //

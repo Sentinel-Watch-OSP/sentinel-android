@@ -6,6 +6,7 @@ import com.samourai.wallet.hd.HD_Wallet;
 import com.samourai.wallet.hd.HD_WalletFactoryGeneric;
 import com.samourai.wallet.util.FormatsUtilGeneric;
 import com.samourai.wallet.util.JSONUtils;
+import com.samourai.wallet.util.StrictJsonScreen;
 import org.bitcoinj.core.NetworkParameters;
 import org.json.JSONObject;
 
@@ -82,7 +83,7 @@ public class BackupPayload {
     }
 
     public void setWallet(JsonNode wallet) {
-        this.wallet = new JSONObject(wallet.toString());
+        this.wallet = StrictJsonScreen.parseObject(wallet.toString(), StrictJsonScreen.BACKUP_MAX_CHARS);
     }
 
     public JSONObject getMeta() {
@@ -90,6 +91,6 @@ public class BackupPayload {
     }
 
     public void setMeta(JsonNode meta) {
-        this.meta = new JSONObject(meta.toString());
+        this.meta = StrictJsonScreen.parseObject(meta.toString(), StrictJsonScreen.BACKUP_MAX_CHARS);
     }
 }

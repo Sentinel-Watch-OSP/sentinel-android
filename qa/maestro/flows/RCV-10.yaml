@@ -20,7 +20,7 @@ properties:
     commands:
       - tapOn: { id: "buttonBIP44" }
       - tapOn: { id: "nextBtn" }
-- extendedWaitUntil: { visible: { id: "createNewCollection" }, timeout: 20000 }
+- runFlow: ../subflows/reveal_create_new_collection.yaml
 - tapOn: { id: "createNewCollection" }
 - runFlow:
     when: { visible: { id: "bottomSheetInputField" } }

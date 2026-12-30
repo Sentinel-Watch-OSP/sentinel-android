@@ -1,12 +1,18 @@
 package com.samourai.sentinel.ui.utils
 
+import com.samourai.sentinel.core.access.PinAttemptThrottle
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.samourai.sentinel.core.access.DojoTokenStore
+import com.samourai.sentinel.core.access.encryptedPayloadOnDisk
+import com.samourai.sentinel.core.access.modernPayloadOnDisk
+import com.samourai.sentinel.data.db.appWalletPayloads
 import com.samourai.sentinel.data.repository.FeeRepository
 import com.samourai.sentinel.ui.webview.ExplorerBinding
 import org.json.JSONObject
 import timber.log.Timber
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.reflect.KMutableProperty
 import kotlin.reflect.KProperty
 import kotlin.reflect.full.declaredMemberProperties
@@ -21,6 +27,9 @@ const val FIRST_RUN = "1stRun"
 const val SIM_IMSI = "IMSI"
 const val ENABLE_TOR = "ENABLE_TOR"
 const val PIN_HASH = "pinHash"
+// Pre-#757 cleartext preference keys; read only to migrate, then removed.
+private const val LEGACY_AUTHORIZATION_KEY = "authorization"
+private const val LEGACY_REFRESH_TOKEN_KEY = "refreshToken"
 
 /**
  * Not written into a backup. Unlock material stays on the device, and
@@ -34,11 +43,16 @@ const val PIN_HASH = "pinHash"
  * The custom Dojo Bay address and its operator code decide which directory
  * the app trusts, so a restored backup (possibly someone else's) must not
  * change them silently; they stay on the device.
+ * Hide as Tasks is device-local: a backup never says whether the icon
+ * was hidden, and importing one can never hide it.
+ * The wrong-PIN attempt counter is device-local too: a restored backup
+ * must not carry or clear a lockout.
  */
 val PREFS_OMITTED_FROM_BACKUP = setOf(
     "pinHash",
     "pinEnabled",
     "pinKeyMaterial",
+    "pinAttemptState",
     "authorization",
     "refreshToken",
     "autoOriginHandEditsMigrated",
@@ -46,6 +60,7 @@ val PREFS_OMITTED_FROM_BACKUP = setOf(
     "dojoBayUrl",
     "dojoBayPinnedCode",
     "dojoReportedVersion",
+    "hideAsTasks",
 )
 const val XPUB = "xpub"
 const val SCRAMBLE_PIN = "scramblePin"
@@ -57,6 +72,10 @@ const val RICOCHET_STAGGERED = "ricochetStaggeredDelivery"
 const val USE_LIKE_TYPED_CHANGE = "useLikeTypedChange"
 
 class PrefsUtil(context: Context) : Preferences(context, "${context.packageName}_preferences") {
+    init {
+        // #791: lets the PIN throttle read the device boot count.
+        PinAttemptThrottle.attachContext(context)
+    }
     var currentFiat by stringPref(defaultValue = "")
     var currentExchange by stringPref(defaultValue = "")
     var lastSynced by longPref(defaultValue = 0)
@@ -64,6 +83,9 @@ class PrefsUtil(context: Context) : Preferences(context, "${context.packageName}
     var currentFeeType by intPref(defaultValue = 0)
     var haptics by booleanPref(defaultValue = false)
     var streetMode by booleanPref(defaultValue = false)
+    // Hide as Tasks. The launcher entries in PackageManager follow this at
+    // startup (DisguiseController.repair). Not in backups.
+    var hideAsTasks by booleanPref(defaultValue = false, commitWrite = true)
     var balanceDisplayMode by stringPref(defaultValue = "BTC")
     // commitWrite: the wrapped key has to be durable before payload files
     // are rewritten, and apply() can still be sitting in a buffer if the
@@ -76,11 +98,28 @@ class PrefsUtil(context: Context) : Preferences(context, "${context.packageName}
     var scramblePin by booleanPref(defaultValue = false)
     var fiatDisabled by booleanPref(defaultValue = false)
     var pinEnabled by booleanPref(defaultValue = false, commitWrite = true)
-    var authorization by stringPref(defaultValue = "")
+    // #791: wrong-PIN attempts and lockout, "<attempts>:<lockedUntilMillis>".
+    // Written with commit() so a force-stop cannot drop the count. Omitted
+    // from backup: see PREFS_OMITTED_FROM_BACKUP. Wiped by clearAll().
+    var pinAttemptState by stringPref(defaultValue = "", commitWrite = true)
+    // #757: the Dojo access and refresh tokens are not preferences. They
+    // live in DojoTokenStore (Keystore-sealed file, never SharedPreferences);
+    // both names stay in PREFS_OMITTED_FROM_BACKUP. Read as "" when absent.
+    var authorization: String?
+        get() = dojoTokens().accessToken
+        set(value) {
+            notifyChanged(PrefsUtil::authorization)
+            dojoTokens().accessToken = value.orEmpty()
+        }
     var exchangeSelection by stringPref(defaultValue = "coingecko.com")
     var exchangeRate by longPref(defaultValue = 1L)
     var selectedCurrency by stringPref(defaultValue = "USD")
-    var refreshToken by stringPref(defaultValue = "")
+    var refreshToken: String?
+        get() = dojoTokens().refreshToken
+        set(value) {
+            notifyChanged(PrefsUtil::refreshToken)
+            dojoTokens().refreshToken = value.orEmpty()
+        }
     var apiEndPoint by stringPref(defaultValue = null)
     // "Paired" is the automatic choice: the paired Dojo's explorer when
     // one is published for this network, otherwise unbound. Legacy
@@ -187,14 +226,60 @@ class PrefsUtil(context: Context) : Preferences(context, "${context.packageName}
     // export()/import() as a plain string like every other pref.
     var rescanCooldowns by stringPref(defaultValue = null)
 
+    /** Wipes preferences and the sealed Dojo tokens (unpair, erase wallet). */
+    override fun clearAll() {
+        super.clearAll()
+        DojoTokenStore.forContext(appContext).clear()
+    }
+
+    /**
+     * The sealed token store. A function rather than a property so the
+     * reflection in [export] and [import] never sees it.
+     */
+    private fun dojoTokens(): DojoTokenStore {
+        val store = DojoTokenStore.forContext(appContext)
+        migrateLegacyDojoTokens(store)
+        return store
+    }
+
+    /**
+     * One-time move of tokens that an earlier version kept in cleartext
+     * preferences (keys "authorization" and "refreshToken"): adopt them
+     * into the sealed store, then delete the cleartext keys, so a paired
+     * Dojo stays signed in across the upgrade. A no-op once the keys are gone.
+     */
+    private fun migrateLegacyDojoTokens(store: DojoTokenStore) {
+        val legacyAccess = readLegacyString(LEGACY_AUTHORIZATION_KEY)
+        val legacyRefresh = readLegacyString(LEGACY_REFRESH_TOKEN_KEY)
+        if (legacyAccess == null && legacyRefresh == null) return
+        store.adoptLegacy(legacyAccess, legacyRefresh)
+        removeLegacyKeys(LEGACY_AUTHORIZATION_KEY, LEGACY_REFRESH_TOKEN_KEY)
+    }
+
     fun isAPIEndpointEnabled(): Boolean {
         return !this.apiEndPointTor.isNullOrEmpty() && !this.apiEndPoint.isNullOrEmpty()
     }
 
-    /** True when an unlock step is required, including an install that still has the previous verifier. */
+    /**
+     * True when an unlock step is required, including an install that still has the previous verifier.
+     *
+     * #790 tripwire: also true when the PIN data is gone from these
+     * preferences but payload files on disk are encrypted. Losing or
+     * clearing the PIN data must not turn the PIN off: the lock screen and
+     * the Export and Erase gates stay, and unlock reports the missing data.
+     */
     fun isPinConfigured(): Boolean {
-        return !pinKeyMaterial.isNullOrBlank() || !pinHash.isNullOrBlank()
+        return !pinKeyMaterial.isNullOrBlank() || !pinHash.isNullOrBlank() || hasEncryptedPayloads()
     }
+
+    /**
+     * #790: any wallet payload file on disk is stored encrypted. A function,
+     * not a property, so [export] (which reflects over properties) skips it.
+     */
+    fun hasEncryptedPayloads(): Boolean = encryptedPayloadOnDisk(appWalletPayloads(appContext.filesDir))
+
+    /** #790: any wallet payload file on disk is in the current encrypted format. */
+    fun hasModernPayloads(): Boolean = modernPayloadOnDisk(appWalletPayloads(appContext.filesDir))
 
 
     /**
@@ -252,11 +337,13 @@ class PrefsUtil(context: Context) : Preferences(context, "${context.packageName}
 
 @Suppress("UNCHECKED_CAST", "unused")
 abstract class Preferences(private var context: Context, private val name: String? = null) {
+    protected val appContext: Context get() = context.applicationContext ?: context
+
     private val prefs: SharedPreferences by lazy {
         context.getSharedPreferences(name ?: javaClass.simpleName, Context.MODE_PRIVATE)
     }
 
-    private val listeners = mutableListOf<SharedPrefsListener>()
+    private val listeners = CopyOnWriteArrayList<SharedPrefsListener>()
 
     abstract class PrefDelegate<T>(val prefKey: String?) {
         abstract operator fun getValue(thisRef: Any?, property: KProperty<*>): T
@@ -276,6 +363,21 @@ abstract class Preferences(private var context: Context, private val name: Strin
     }
 
     fun clearListeners() = listeners.clear()
+
+    /** For a value that is not stored by a [PrefDelegate] but should still notify listeners. */
+    protected fun notifyChanged(property: KProperty<*>) {
+        listeners.forEach { it.onSharedPrefChanged(property) }
+    }
+
+    /** A string still held in this preferences file, or null. Used only to migrate it away. */
+    protected fun readLegacyString(key: String): String? = prefs.getString(key, null)
+
+    /** Durable removal. A failed commit leaves the keys, and the next read tries again. */
+    protected fun removeLegacyKeys(vararg keys: String): Boolean {
+        val editor = prefs.edit()
+        keys.forEach { editor.remove(it) }
+        return editor.commit()
+    }
 
     enum class StorableType {
         String,
@@ -351,7 +453,7 @@ abstract class Preferences(private var context: Context, private val name: Strin
             GenericPrefDelegate(prefKey, defaultValue, StorableType.StringSet)
 
 
-    fun clearAll() {
+    open fun clearAll() {
         prefs.edit().clear().apply()
     }
 }

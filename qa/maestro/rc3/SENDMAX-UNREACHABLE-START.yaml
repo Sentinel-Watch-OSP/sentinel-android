@@ -1,0 +1,26 @@
+# Ad-hoc: open a FRESH A0 Send (new TransactionComposer, empty prev-tx cache)
+# and stay there. Dojo is still reachable. Wrapper then blocks the guest.
+appId: ${APP_ID}
+name: SENDMAX-UNREACHABLE-START
+tags: [p0, send, sendmax, rc3]
+---
+- runFlow:
+    file: ../subflows/open_collection.yaml
+    env: { COLLECTION: "A0" }
+- tapOn: { id: "bottom_nav_send" }
+- scrollUntilVisible:
+    element: { id: "composeBtn" }
+    direction: DOWN
+    timeout: 30000
+- extendedWaitUntil: { visible: { id: "composeBtn" }, timeout: 30000 }
+- extendedWaitUntil:
+    visible: { id: "totalBTC", text: "[0-9.]+ BTC" }
+    timeout: 60000
+- copyTextFrom: { id: "totalBTC" }
+- evalScript:
+    script: "${output.unreachableStartSats = Math.round(parseFloat(String(maestro.copiedText).replace(/[^0-9.]/g,''))*1e8)}"
+    label: "A0 total on the fresh Send (before the Dojo block)"
+- runScript: { file: ../scripts/js/clip_set.js, env: { TEXT: "${TB1_ADDR}" }, label: "clipboard = throwaway tb1 address" }
+- tapOn: { id: "text_input_end_icon", index: 0, label: "Paste icon in the To field" }
+- assertVisible: { id: "btcAddress", text: "${TB1_ADDR}" }
+- takeScreenshot: SENDMAX-UNREACHABLE-before

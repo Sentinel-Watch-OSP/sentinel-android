@@ -8,6 +8,7 @@ import com.samourai.wallet.cahoots.stowaway.Stowaway;
 import com.samourai.wallet.send.beans.SpendTx;
 import com.samourai.wallet.send.exceptions.SpendException;
 import com.samourai.wallet.send.provider.UtxoKeyProvider;
+import com.samourai.wallet.util.StrictJsonScreen;
 import com.samourai.wallet.util.TxUtil;
 import org.bitcoinj.core.ECKey;
 import org.bitcoinj.core.NetworkParameters;
@@ -75,8 +76,13 @@ public abstract class Cahoots {
 
     public static boolean isCahoots(String s)   {
         try {
-            JSONObject obj = new JSONObject(s);
+            // #575: screened before org.json (depth, values, strict syntax).
+            JSONObject obj = StrictJsonScreen.parseObject(s);
             return isCahoots(obj);
+        }
+        catch(StrictJsonScreen.Rejected rejected) {
+            log.error("Not a #Cahoots payload: " + rejected.getReason());
+            return false;
         }
         catch(JSONException je) {
             log.error("", je);
@@ -143,7 +149,7 @@ public abstract class Cahoots {
         if (!isCahoots(cahootsPayload.trim())) {
             throw new Exception("Unrecognized #Cahoots");
         }
-        JSONObject obj = new JSONObject(cahootsPayload);
+        JSONObject obj = StrictJsonScreen.parseObject(cahootsPayload.trim());
 
         if (!isCahoots(obj)) {
             throw new Exception("Invalid #Cahoots");

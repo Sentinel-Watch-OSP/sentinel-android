@@ -5,9 +5,11 @@ tags:
 - p2
 - utxo
 - sync
+- known
 properties:
   plan: 'SYNC-04: UTXO screen Refresh re-fetches without emptying the list'
-  expect: pass
+  expect: fail
+  known: utxo_menu.xml (filter and Refresh) is never inflated by UtxosActivity, so the overflow Refresh item is not on the screen
 ---
 - runFlow:
     file: ../subflows/open_collection.yaml

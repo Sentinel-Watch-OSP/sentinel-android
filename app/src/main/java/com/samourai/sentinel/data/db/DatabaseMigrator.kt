@@ -11,6 +11,26 @@ import java.io.IOException
 internal object DatabaseMigrator {
     private val IDENT = Regex("[A-Za-z_][A-Za-z0-9_]*")
     private val lock = Any()
+    private const val PLAINTEXT_SUFFIX = ".plaintext"
+    private const val PLAINTEXT_OLD_SUFFIX = ".plaintext-old"
+    private const val ENCRYPTING_SUFFIX = ".encrypting"
+    private const val ENCRYPTING_FAILED_SUFFIX = ".encrypting-failed"
+
+    internal val COPY_SUFFIXES = listOf(
+        PLAINTEXT_SUFFIX,
+        PLAINTEXT_OLD_SUFFIX,
+        ENCRYPTING_SUFFIX,
+        ENCRYPTING_FAILED_SUFFIX,
+    )
+
+    /** Every migration copy, with the SQLite journals and shared-memory file beside it. */
+    internal fun copyFiles(dbFile: File): List<File> {
+        val parent = dbFile.parentFile ?: return emptyList()
+        return COPY_SUFFIXES.flatMap { suffix ->
+            val copy = File(parent, dbFile.name + suffix)
+            listOf(copy) + PlaintextSqlite.SIDECAR_SUFFIXES.map { File(copy.path + it) }
+        }
+    }
 
     fun migrateIfNeeded(
         dbFile: File,
@@ -28,7 +48,7 @@ internal object DatabaseMigrator {
             if (!parent.exists() && !parent.mkdirs()) {
                 throw IOException("Could not update the local database.")
             }
-            val tmp = File(parent, dbFile.name + ".encrypting")
+            val tmp = File(parent, dbFile.name + ENCRYPTING_SUFFIX)
             PlaintextSqlite.shred(tmp)
             PlaintextSqlite.shredSidecars(tmp)
             var plain: SqlSession? = null
@@ -176,9 +196,9 @@ internal object DatabaseMigrator {
 
     private fun replace(dbFile: File, tmp: File, rawKey: ByteArray, opener: DatabaseOpener) {
         val parent = dbFile.parentFile ?: throw IOException("Could not update the local database.")
-        val backup = File(parent, dbFile.name + ".plaintext")
+        val backup = File(parent, dbFile.name + PLAINTEXT_SUFFIX)
         if (backup.exists()) {
-            val stale = File(parent, dbFile.name + ".plaintext-old")
+            val stale = File(parent, dbFile.name + PLAINTEXT_OLD_SUFFIX)
             PlaintextSqlite.shred(stale)
             PlaintextSqlite.shredSidecars(stale)
             if (!backup.renameTo(stale)) {
@@ -200,7 +220,7 @@ internal object DatabaseMigrator {
         try {
             openEncrypted(opener, dbFile.absolutePath, rawKey).close()
         } catch (e: Exception) {
-            val bad = File(parent, dbFile.name + ".encrypting-failed")
+            val bad = File(parent, dbFile.name + ENCRYPTING_FAILED_SUFFIX)
             PlaintextSqlite.shred(bad)
             PlaintextSqlite.shredSidecars(bad)
             if (dbFile.exists() && !dbFile.renameTo(bad)) {
@@ -221,8 +241,8 @@ internal object DatabaseMigrator {
     private fun recoverInterrupted(dbFile: File) {
         if (dbFile.exists()) return
         val parent = dbFile.parentFile ?: return
-        val backup = File(parent, dbFile.name + ".plaintext")
-        val tmp = File(parent, dbFile.name + ".encrypting")
+        val backup = File(parent, dbFile.name + PLAINTEXT_SUFFIX)
+        val tmp = File(parent, dbFile.name + ENCRYPTING_SUFFIX)
         PlaintextSqlite.shred(tmp)
         PlaintextSqlite.shredSidecars(tmp)
         if (!backup.exists()) return

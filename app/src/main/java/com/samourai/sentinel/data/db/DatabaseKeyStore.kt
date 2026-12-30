@@ -76,6 +76,8 @@ internal object DatabaseKeyStore {
 
     fun keyFile(context: android.content.Context): File = File(context.filesDir, FILE_NAME)
 
+    internal fun tempFile(keyFile: File): File = File(keyFile.parentFile, keyFile.name + ".tmp")
+
     fun getOrCreate(context: android.content.Context, encryptedDatabasePresent: Boolean): ByteArray {
         return getOrCreate(keyFile(context), AesGcmKeyWrapper(keystoreKey()), encryptedDatabasePresent)
     }
@@ -132,7 +134,7 @@ internal object DatabaseKeyStore {
         if (!dir.exists() && !dir.mkdirs()) {
             throw IOException("Could not store the local database key.")
         }
-        val tmp = File(dir, dest.name + ".tmp")
+        val tmp = tempFile(dest)
         try {
             FileOutputStream(tmp).use { out ->
                 out.write(bytes)

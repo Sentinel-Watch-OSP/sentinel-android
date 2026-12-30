@@ -1,0 +1,5 @@
+<resources>
+    <!-- Tx diagram connector strip: 48dp once available width is at
+         least 400dp. Narrow phones keep the 40dp default. -->
+    <dimen name="tx_diagram_links_width">48dp</dimen>
+</resources>

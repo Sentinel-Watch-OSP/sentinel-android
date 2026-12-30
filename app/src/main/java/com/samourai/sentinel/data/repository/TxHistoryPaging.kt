@@ -3,7 +3,8 @@ package com.samourai.sentinel.data.repository
 import com.samourai.sentinel.data.Address
 import com.samourai.sentinel.data.Tx
 import com.samourai.sentinel.data.TxResponse
-import com.samourai.sentinel.helpers.fromJSON
+import com.samourai.sentinel.helpers.SafeJson
+import com.samourai.sentinel.helpers.fromUntrustedJson
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -153,7 +154,11 @@ internal suspend fun fetchRemainingTxHistory(
             pagingFailed = true
             break
         }
-        val parsed = fromJSON<TxResponse>(body)
+        val parsed = fromUntrustedJson<TxResponse>(
+            body,
+            maxChars = SafeJson.WALLET_MAX_BYTES,
+            maxValues = SafeJson.WALLET_MAX_VALUES,
+        )
         val pageTxs = parsed?.txs
         if (parsed == null || pageTxs == null) {
             pagingFailed = true

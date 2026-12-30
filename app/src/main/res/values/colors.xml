@@ -185,4 +185,9 @@
     <color name="off_black">#181818</color>
     <color name="text_ui2_grey">#96979a</color>
 
+    <!-- #729: the review diagram's collection chip. The row selection
+         wash and the address panel outline are theme-bound accent tints
+         in res/color (tx_diagram_row_selected, tx_diagram_address_panel_stroke);
+         the panel fill is @color/window. -->
+    <color name="tx_diagram_chip_background">#14FFFFFF</color>
 </resources>

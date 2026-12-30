@@ -13,7 +13,7 @@ properties:
     file: ../subflows/paste_pubkey.yaml
     env: { KEY: "${TB1_ADDR}" }
 - waitForAnimationToEnd: { timeout: 5000 }
-- extendedWaitUntil: { visible: { id: "createNewCollection" }, timeout: 30000 }
+- runFlow: ../subflows/reveal_create_new_collection.yaml
 - tapOn: { id: "createNewCollection" }
 - runFlow:
     when: { visible: { id: "bottomSheetInputField" } }

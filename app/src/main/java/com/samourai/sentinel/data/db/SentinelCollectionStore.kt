@@ -27,6 +27,11 @@ class SentinelCollectionStore {
         return PayloadRecord(storeLocation, "fee.payload")
     }
 
+    /** Gap probe: addresses found used past the Dojo's window. */
+    fun getFoundBeyond(): PayloadRecord {
+        return PayloadRecord(storeLocation, "found.beyond.payload")
+    }
+
 }
 
 /** Every payload file whose bytes follow the PIN / data-key format. */
@@ -36,6 +41,7 @@ fun appWalletPayloads(filesDir: File): List<PayloadRecord> {
         PayloadRecord(dir, "collections.payload"),
         PayloadRecord(dir, "dojo.payload"),
         PayloadRecord(dir, "utxo.meta.payload"),
-        PayloadRecord(dir, "fee.payload")
+        PayloadRecord(dir, "fee.payload"),
+        PayloadRecord(dir, "found.beyond.payload")
     )
 }

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tasks_primary">#53DBC9</color>
+    <color name="tasks_on_primary">#003731</color>
+    <color name="tasks_primary_container">#005048</color>
+    <color name="tasks_on_primary_container">#74F8E5</color>
+    <color name="tasks_secondary_container">#334B47</color>
+    <color name="tasks_background">#191C1B</color>
+    <color name="tasks_surface">#191C1B</color>
+    <color name="tasks_on_surface">#E0E3E1</color>
+    <color name="tasks_surface_variant">#3F4946</color>
+    <color name="tasks_surface_tonal">#252B2A</color>
+    <color name="tasks_on_surface_variant">#BEC9C5</color>
+    <color name="tasks_outline">#899390</color>
+    <color name="tasks_error">#FFB4AB</color>
+    <color name="tasks_priority_high">#FFB4AB</color>
+    <color name="tasks_priority_medium">#FFB95C</color>
+    <color name="tasks_priority_low">#A6C8FF</color>
+    <color name="tasks_entry_window">#191C1B</color>
+</resources>

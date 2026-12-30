@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #635: one own collection in the destination picker.
+     #642: the row keeps the same collection icon the home list
+     already resolves (Ashigaru logo vs wallet glyph). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/destinationPickerRow"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/selectableItemBackground"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingTop="12dp"
+    android:paddingBottom="12dp">
+
+    <ImageView
+        android:id="@+id/destinationPickerIcon"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:layout_marginEnd="12dp"
+        android:contentDescription="wallet icon"
+        android:tint="#E4E4E4"
+        app:srcCompat="@drawable/ic_baseline_wallet_24" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/destinationPickerLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/white"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            tools:text="A collection" />
+
+        <TextView
+            android:id="@+id/destinationPickerBalance"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textSize="12sp"
+            tools:text="0.01500000 BTC" />
+
+        <!-- #646 leg 1: the path+index line, same figure the receive advanced view renders. -->
+        <TextView
+            android:id="@+id/destinationPickerPath"
+            style="@style/DerivationPathText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textSize="12sp"
+            android:textColor="@color/md_grey_500"
+            tools:text="m/84'/0'/0'/0/24" />
+
+        <!-- #654: off-network badge, the collections list's #429 shape
+             (rvItemCollectionBadge). maxLines=2 + ellipsize=end: wrap or
+             ellipsize, never clip. -->
+        <TextView
+            android:id="@+id/destinationPickerBadge"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textSize="12sp"
+            android:visibility="gone"
+            tools:visibility="gone" />
+
+    </LinearLayout>
+
+</LinearLayout>

@@ -125,6 +125,17 @@ class TxPerspectiveLabelTest {
     }
 
     @Test
+    fun postmixRowShowsStoredWhirlpoolTx0() {
+        // Postmix is OTHER, so a Postmix-originated auto Tx0 keeps
+        // the stored "Whirlpool Tx0" text (funds leaving, same as
+        // Deposit). It is not remapped to Premix or Bad Bank.
+        assertEquals(
+            "Whirlpool Tx0",
+            TxPerspectiveLabel.display(tx0, autoOrigin, TxPerspectiveLabel.Role.OTHER),
+        )
+    }
+
+    @Test
     fun missingLabelStaysMissing() {
         assertNull(TxPerspectiveLabel.display(null, autoOrigin, TxPerspectiveLabel.Role.PREMIX))
         assertNull(TxPerspectiveLabel.display(null, null, TxPerspectiveLabel.Role.DEPOSIT))

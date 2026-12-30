@@ -1,0 +1,41 @@
+# Delete a single visible Home row whose title matches MaestroT*.
+# The caller loops until none remain. This subflow must not assert
+# that every MaestroT* row is gone, because two or more can exist
+# at once (MaestroT, MaestroT-Addr, MaestroT-44).
+# Guard: only a MaestroT* title is tapped, and the edit field is
+# re-checked before Delete collection.
+appId: ${APP_ID}
+---
+- runFlow: home.yaml
+- runFlow:
+    when:
+      visible:
+        id: "rvItemCollectionTitle"
+        text: "MaestroT.*"
+    commands:
+      - tapOn:
+          id: "rvItemCollectionTitle"
+          text: "MaestroT.*"
+      - extendedWaitUntil:
+          visible:
+            id: "collection_details_transaction_edit_option"
+          timeout: 30000
+      - assertVisible:
+          text: "MaestroT.*"
+          label: "Guard: opened a throwaway MaestroT* collection"
+      - tapOn:
+          id: "collection_details_transaction_edit_option"
+      - extendedWaitUntil:
+          visible:
+            id: "collectionEdiText"
+            text: "MaestroT.*"
+          timeout: 20000
+      - tapOn: "More options"
+      - tapOn: "Delete collection"
+      - extendedWaitUntil:
+          visible:
+            id: "bottomSheetConfirmPositiveBtn|android:id/button1"
+          timeout: 10000
+      - tapOn:
+          id: "bottomSheetConfirmPositiveBtn|android:id/button1"
+      - runFlow: home.yaml

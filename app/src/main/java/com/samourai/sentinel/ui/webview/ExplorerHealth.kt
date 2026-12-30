@@ -27,17 +27,19 @@ enum class ExplorerProbeOutcome {
 /**
  * Last probe for one bound explorer. Held by [ExplorerRepository]
  * so a new Network screen can paint it before the next check.
- * A result younger than [FRESH_FOR_MS] is shown as-is and not
- * probed again. A timeout ([ExplorerProbeOutcome.UNCONFIRMED])
- * stays fresh only for [UNCONFIRMED_FRESH_FOR_MS], so a cold Tor
- * circuit does not sit on the row for three minutes. An older
- * result stays on screen while a check runs, so the row does not
- * flash on the way back to green. A different explorer, or no
- * result, is unknown: that is the amber check. A timeout is amber.
- * A definitive failure is red.
+ * A reachable result is kept as last-known-good while a new
+ * check runs. The liveliness window is measured from when that
+ * check started, not from the age of the last success, so an
+ * older reachable result still paints green for up to
+ * [FRESH_FOR_MS]. A timeout
+ * ([ExplorerProbeOutcome.UNCONFIRMED]) stays fresh only for
+ * [UNCONFIRMED_FRESH_FOR_MS], so a cold Tor circuit does not sit
+ * on the row for the whole grace window. A different explorer, or
+ * no result, is unknown: that is the amber check. A timeout is
+ * amber. A definitive failure is red.
  */
 object ExplorerProbeMemory {
-    const val FRESH_FOR_MS = 3 * 60 * 1000L
+    const val FRESH_FOR_MS = com.samourai.sentinel.ui.settings.NetworkRowLiveliness.GRACE_MS
 
     /**
      * A timeout is not proof the explorer is down. Long enough that
@@ -85,6 +87,16 @@ object ExplorerProbeMemory {
         }
         val age = nowMillis - record.atMillis
         val fresh = age in 0..window
+        if (!fresh && record.outcome == ExplorerProbeOutcome.REACHABLE) {
+            if (age < 0) {
+                return Decision(Plan.PROBE_UNKNOWN, ExplorerProbeOutcome.PENDING)
+            }
+            // Older than the freshness window: still the last-known
+            // good state. Re-check in the background and hold green
+            // for the liveliness grace, which is measured from the
+            // start of that check.
+            return Decision(Plan.REPROBE_KEEPING_LAST, record.outcome)
+        }
         val plan = if (fresh) Plan.USE_FRESH else Plan.REPROBE_KEEPING_LAST
         return Decision(plan, record.outcome)
     }
@@ -155,21 +167,33 @@ fun explorerCheckingLabel(elapsedMs: Long): String {
 }
 
 /**
- * Checking, a timeout, and a definitive failure can be tapped.
- * Tor that is not ready, and a finished green row, cannot.
+ * "Tap to retry" follows the shared liveliness rule: only after
+ * the grace window, or at once on a hard failure. [showRetry] is
+ * that decision; [health] still hides the control on a finished
+ * green row.
  */
-fun explorerRowRetryable(health: ExplorerHealth): Boolean =
-    health == ExplorerHealth.CHECKING ||
+fun explorerRowRetryable(health: ExplorerHealth, showRetry: Boolean): Boolean {
+    if (!showRetry) return false
+    return health == ExplorerHealth.CHECKING ||
         health == ExplorerHealth.UNREACHABLE ||
-        health == ExplorerHealth.UNCONFIRMED
+        health == ExplorerHealth.UNCONFIRMED ||
+        health == ExplorerHealth.TOR_STARTING
+}
+
+fun explorerRowRetryable(health: ExplorerHealth): Boolean =
+    explorerRowRetryable(health, showRetry = true)
 
 /**
  * Second line under the Block Explorer row. The operator name is
- * only there when the row is green. A tappable row says to tap it.
- * Every other state leaves the line empty.
+ * only there when the row is green. "Tap to retry" is shown only
+ * when [showRetry] is true.
  */
-fun explorerDetailText(health: ExplorerHealth, operator: String?): String? {
+fun explorerDetailText(
+    health: ExplorerHealth,
+    operator: String?,
+    showRetry: Boolean = false,
+): String? {
     if (explorerOperatorVisible(health, operator)) return operator
-    if (explorerRowRetryable(health)) return "Tap to retry"
+    if (explorerRowRetryable(health, showRetry)) return "Tap to retry"
     return null
 }

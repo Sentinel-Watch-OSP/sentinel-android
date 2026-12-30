@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Descriptor import on the add-key sheet. Every reason here is fixed text: the confirm screen never shows text from the payload. -->
+<resources>
+    <string name="descriptor_skip_missing_checksum">missing checksum (text descriptors need one)</string>
+    <string name="descriptor_skip_bad_character">contains a character descriptors don\'t allow</string>
+    <string name="descriptor_skip_checksum_mismatch">checksum does not match</string>
+    <string name="descriptor_skip_too_long">too long to be an account descriptor</string>
+    <string name="descriptor_skip_too_deep">nested too deeply</string>
+    <string name="descriptor_skip_malformed">malformed descriptor</string>
+    <string name="descriptor_skip_unsupported_script">this script is not supported</string>
+    <string name="descriptor_skip_multisig">multisig and script descriptors are not supported</string>
+    <string name="descriptor_skip_taproot">taproot is not supported (Dojo can\'t track BIP86 accounts)</string>
+    <string name="descriptor_skip_silent_payments">silent payments are not supported</string>
+    <string name="descriptor_skip_invalid_key">not a valid public key</string>
+    <string name="descriptor_skip_uncompressed_key">uncompressed public keys are not supported</string>
+    <string name="descriptor_skip_unrecognized_key">unrecognized key</string>
+    <string name="descriptor_skip_needs_key_and_chain_code">an account key needs a public key and chain code</string>
+    <string name="descriptor_skip_not_ranged">not ranged; an account needs /&lt;0;1&gt;/*, /0/* or /1/*</string>
+    <string name="descriptor_skip_hardened_after_key">hardened derivation after the key is not supported</string>
+    <string name="descriptor_skip_nonstandard_derivation">non-standard derivation after the key</string>
+    <string name="descriptor_skip_malformed_origin">malformed key origin</string>
+    <string name="descriptor_skip_origin_mismatch">the key origin doesn\'t match the key\'s depth or child number</string>
+    <string name="descriptor_skip_conflicting_origin">conflicting key origin (the same key appears with another origin)</string>
+    <string name="descriptor_skip_duplicate">duplicate descriptor, already in this payload</string>
+    <string name="descriptor_skip_invalid_address">not a valid address</string>
+    <string name="descriptor_skip_mixed_case_address">mixed-case address (bech32 must be all lowercase or all uppercase)</string>
+    <string name="descriptor_skip_regtest_address">regtest addresses are not supported</string>
+    <string name="descriptor_skip_witness_version">this witness version is not supported</string>
+    <string name="descriptor_refused_private_key">This payload contains a private key. Sentinel is watch-only, so nothing in it was imported. Export the watch-only (public) descriptor from your wallet instead.</string>
+    <string name="descriptor_refused_mixed_network">This payload mixes mainnet and testnet keys, so nothing in it was imported.</string>
+    <string name="descriptor_refused_too_many">This payload carries more than 64 descriptors.</string>
+    <string name="descriptor_refused_too_large">This payload is too large or too deeply nested to read as descriptors.</string>
+    <string name="descriptor_refused_conflicting_origin">This payload lists the same key with different key origins, so nothing in it was imported.</string>
+    <string name="descriptor_note_receive_only">Only the receive chain (/0/*) was listed. Dojo tracks the change chain (/1/*) of this account too.</string>
+    <string name="descriptor_note_change_only">Only the change chain (/1/*) was listed. Dojo tracks the receive chain (/0/*) of this account too.</string>
+    <string name="descriptor_note_purpose_mismatch">The key origin\'s purpose doesn\'t match the script. Importing it as the script decides.</string>
+    <string name="descriptor_confirm_nothing">This payload has nothing Sentinel can import.</string>
+    <string name="descriptor_confirm_many">This payload carries %1$d accounts. They will be added as one collection.</string>
+    <string name="descriptor_confirm_address">Address: %1$s</string>
+    <string name="descriptor_confirm_type">Type: %1$s</string>
+    <string name="descriptor_confirm_fingerprint">Master fingerprint: %1$s</string>
+    <string name="descriptor_confirm_fingerprint_missing">Master fingerprint: not included. The field stays empty, and you can enter it from your signer.</string>
+    <string name="descriptor_confirm_path">Derivation path: %1$s</string>
+    <string name="descriptor_confirm_path_missing">Derivation path: not included</string>
+    <string name="descriptor_confirm_first_receive">First receive address (M/0/0): %1$s</string>
+    <string name="descriptor_confirm_note">Note: %1$s</string>
+    <string name="descriptor_confirm_skipped">Skipped:</string>
+    <string name="descriptor_confirm_skip_line">- Descriptor %1$d: %2$s</string>
+    <string name="descriptor_confirm_footer_one">Check the address against your wallet. Nothing is sent to your Dojo until you save the collection.</string>
+    <string name="descriptor_confirm_footer_many">Check the addresses against your wallet. Import saves them on this device and sends nothing to your Dojo. Your Dojo first sees these keys on the next sync.</string>
+    <string name="descriptor_import_failed">Import failed</string>
+    <string name="descriptor_imported_keys">Imported %1$d keys</string>
+    <string name="ur_account_unsupported_network">This account is not on Bitcoin mainnet or testnet, so nothing in it was imported.</string>
+</resources>

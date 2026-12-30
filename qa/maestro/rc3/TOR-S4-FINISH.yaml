@@ -1,0 +1,78 @@
+# Continue TOR-S4 from the Community Dojos Tor-off screen already showing
+# after 20261123-055702. The prior fail was a harness selector: id
+# communityDojoTorOff is a container; "Tor is not connected" is on
+# communityDojoTorOffTitle. The app did not auto-start Tor or load the list.
+# Never PAIR, never Erase.
+appId: ${APP_ID}
+name: TOR-S4-FINISH
+tags: [p0, network, tor, dojo, rc3]
+---
+- extendedWaitUntil:
+    visible: { id: "communityDojoTorOff" }
+    timeout: 15000
+    label: "Community Dojos Tor-off container is showing"
+- assertVisible:
+    id: "communityDojoTorOffTitle"
+    text: "Tor is not connected"
+    label: "Tor is not connected"
+- assertVisible:
+    id: "communityDojoEnableTor"
+    text: "Turn on Tor"
+    label: "Turn on Tor is offered"
+- takeScreenshot: TOR-S4-community-tor-off
+- assertNotVisible:
+    text: "Waiting for Tor…"
+    label: "Must not auto-wait for Tor"
+- assertNotVisible:
+    text: "Connecting via Tor…"
+    label: "Must not auto-connect via Tor"
+- assertNotVisible:
+    text: "(?i)fetching the DojoBay.org directory"
+    label: "Must not auto-fetch the directory"
+- assertNotVisible:
+    text: "blue"
+    label: "Directory list must not load before Turn Tor on"
+- back
+- back
+- extendedWaitUntil:
+    visible: { id: "network_tor_status", text: "Disabled" }
+    timeout: 15000
+    label: "Opening Community Dojos did not start Tor"
+- takeScreenshot: TOR-S4-still-disabled
+- tapOn: { id: "networking_dojo_btn" }
+- extendedWaitUntil:
+    visible: { text: "Browse community Dojos (DojoBay.org)" }
+    timeout: 20000
+    label: "Connect sheet after Remove Dojo"
+- tapOn: "Browse community Dojos (DojoBay.org)"
+- runFlow:
+    when: { visible: { text: "Privacy warning" } }
+    commands:
+      - tapOn: { text: "(?i)^continue$" }
+- runFlow:
+    when:
+      visible: { id: "communityDojoEnableTor" }
+    commands:
+      - tapOn:
+          id: "communityDojoEnableTor"
+          label: "Turn on Tor (communityDojoEnableTor)"
+- runFlow:
+    when:
+      visible: { text: "(?i)^turn on tor$" }
+    commands:
+      - tapOn:
+          text: "(?i)^turn on tor$"
+          label: "Turn on Tor (must not have auto-started)"
+# After Turn on Tor the banner may already have been replaced by the list.
+- extendedWaitUntil:
+    visible: { text: "Waiting for Tor…|blue" }
+    timeout: 180000
+    label: "Waiting for Tor or the directory list after Turn on Tor"
+- extendedWaitUntil:
+    visible: { id: "communityDojoName", text: "blue" }
+    timeout: 180000
+    label: "Directory row after turning Tor on"
+- takeScreenshot: TOR-S4-list-after-enable
+# Never PAIR. Do not open a listing.
+- back
+- back

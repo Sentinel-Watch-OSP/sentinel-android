@@ -42,6 +42,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:importantForAutofill="no"
+            android:saveEnabled="false"
             android:maxLines="2"/>
     </com.google.android.material.textfield.TextInputLayout>
 

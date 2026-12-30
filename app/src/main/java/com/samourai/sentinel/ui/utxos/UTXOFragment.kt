@@ -16,6 +16,7 @@ import com.samourai.sentinel.R
 import com.samourai.sentinel.data.Utxo
 import com.samourai.sentinel.databinding.ContentUtxosFragmentBinding
 import com.samourai.sentinel.ui.utils.SlideInItemAnimator
+import com.samourai.sentinel.ui.utils.ZebraStripedAddress
 import com.samourai.sentinel.util.ItemDividerDecorator
 import com.google.android.material.chip.Chip
 import com.samourai.sentinel.data.repository.LabelRepository
@@ -227,7 +228,14 @@ class UTXOFragment : Fragment(), ActionMode.Callback {
                 utxo.value?.let {
                     holder.amount.text = "${df.format(it.div(1e8))} BTC"
                 }
-                holder.address.text = utxo.addr.toString()
+                // #713 leg-7: the row's address stripes - a coin's
+                // destination is the datum worth reading chunk by
+                // chunk. Bound fresh on every bind, so the spans never
+                // ride a recycled row. The click hands utxo.idx to the
+                // details screen, not the row text - unchanged.
+                holder.address.text = ZebraStripedAddress.stripe(
+                    holder.address.context, utxo.addr.orEmpty()
+                )
                 val row = labelFor(utxo)
                 val marked = CoinLabel.isMarked(row?.badbank ?: 0, utxo.pubKey)
                 val shown = CoinLabel.display(row?.label, marked)?.takeIf { it.isNotBlank() }

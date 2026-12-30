@@ -52,6 +52,14 @@ class WhirlpoolAutoWriterTest {
             listOf(io(180_000L, 2_147_483_644L)),
     )
 
+    /** TX0 funded from Postmix, with leftover postmix change. */
+    private fun postmixTx0View(tx: String = txid) = WhirlpoolTxView(
+        txid = tx,
+        inputs = listOf(io(12_700_000L, 2_147_483_646L)),
+        outputs = List(5) { io(2_500_000L, 2_147_483_645L) } +
+            listOf(io(180_000L, 2_147_483_646L)),
+    )
+
     /**
      * Negative fixture: an ordinary badbank spend (1-in/2-out, no mix
      * shape). Must classify Unknown -> UNCLASSIFIED, sink untouched.
@@ -156,6 +164,13 @@ class WhirlpoolAutoWriterTest {
     @Test fun writer_tx0_writesTx0Label() = runBlocking {
         val sink = FakeSink()
         val out = WhirlpoolAutoWriter(sink).process(tx0View())
+        assertEquals(WhirlpoolAutoWriter.Outcome.WRITTEN, out)
+        assertEquals("Whirlpool Tx0", sink.writes[0].second)
+    }
+
+    @Test fun writer_postmixTx0_writesTx0Label() = runBlocking {
+        val sink = FakeSink()
+        val out = WhirlpoolAutoWriter(sink).process(postmixTx0View())
         assertEquals(WhirlpoolAutoWriter.Outcome.WRITTEN, out)
         assertEquals("Whirlpool Tx0", sink.writes[0].second)
     }

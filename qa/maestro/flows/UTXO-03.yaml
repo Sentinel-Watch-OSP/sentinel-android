@@ -28,6 +28,7 @@ properties:
       - tapOn: "Mark as Spendable"
       - waitForAnimationToEnd: { timeout: 5000 }
 - assertNotVisible: { text: "Blocked", label: "Blocked section gone" }
+- scrollUntilVisible: { element: { text: "Active" }, direction: UP, timeout: 20000 }
 - assertVisible: "Active"
 - runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: UTXO-03-active, optional: true } } ] }
 - back

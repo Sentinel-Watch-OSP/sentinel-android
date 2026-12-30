@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hide as Tasks, in Settings. These are Sentinel's own screens, so they may name it. -->
+<resources>
+    <string name="hide_as_tasks_title">Hide as Tasks</string>
+    <string name="hide_as_tasks_summary">Show a Tasks icon instead of Sentinel. Open the app by tapping the Tasks title five times.</string>
+
+    <string name="hide_as_tasks_confirm_title">Hide Sentinel as Tasks?</string>
+    <string name="hide_as_tasks_confirm_message">\u2022 The icon and name will change to Tasks. Some launchers take a few seconds, or a reboot, to redraw.\n\u2022 Sentinel will close when the change is done.\n\u2022 Tapping Tasks opens a to-do app, not Sentinel.\n\u2022 To open Sentinel, tap the title \u201cTasks\u201d five times within 3 seconds.\n\u2022 %1$s\n\u2022 Long-press, App info and uninstall still show \u201cSentinel\u201d. So does Settings > Apps (%2$s).\n\u2022 Payment notifications are turned off while Hide as Tasks is on.\n\u2022 Pinned shortcuts may keep the old name or stop working, and Sentinel cannot remove them. Remove them by hand.\n\u2022 There is no hidden gesture beyond this one. If it does not work, the way back is to uninstall and restore from a backup.</string>
+    <string name="hide_as_tasks_pin_set">Your User PIN will still be required.</string>
+    <string name="hide_as_tasks_pin_required_title">Set a User PIN first</string>
+    <string name="hide_as_tasks_pin_required_message">Hide as Tasks needs a User PIN. Anyone who taps the Tasks title five times would otherwise open the wallet. Set a User PIN, then turn on Hide as Tasks.</string>
+    <string name="pin_remove_blocked_hidden">Turn off Hide as Tasks before you remove the User PIN. Anyone who taps the Tasks title five times would otherwise open the wallet.</string>
+    <string name="hide_as_tasks_continue">Continue</string>
+    <string name="hide_as_tasks_continue_countdown">Continue (%1$d)</string>
+
+    <string name="hide_as_tasks_final_title">Hide Sentinel now?</string>
+    <string name="hide_as_tasks_final_message">To open Sentinel again, tap the title \u201cTasks\u201d five times within 3 seconds.</string>
+    <string name="hide_as_tasks_final_confirm">Hide Sentinel</string>
+
+    <string name="show_sentinel_confirm_title">Show the Sentinel icon again?</string>
+    <string name="show_sentinel_confirm_message">The Sentinel icon and name come back, and Sentinel will close when the change is done.</string>
+    <string name="show_sentinel_confirm">Show icon</string>
+
+    <string name="disguise_closing_hidden">Sentinel will close now. To open it again, tap the new icon, then tap the title five times.</string>
+    <string name="disguise_closing_shown">Sentinel will close now. To open it again, tap the Sentinel icon.</string>
+    <string name="disguise_closing_ok">OK</string>
+    <string name="disguise_switch_failed">Couldn\'t change the app icon. Nothing was changed.</string>
+
+    <string name="erase_tasks_warning">This also deletes your Tasks to-do list. It isn\'t included in Export Sentinel Backup and can\'t be restored afterward. To keep a copy, export it from Tasks first.</string>
+    <string name="erase_icon_failed">Couldn\'t restore the Sentinel icon, so nothing was erased.</string>
+</resources>

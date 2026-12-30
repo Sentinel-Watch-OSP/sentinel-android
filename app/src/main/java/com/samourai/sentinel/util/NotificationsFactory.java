@@ -45,6 +45,13 @@ public class NotificationsFactory {
                 .setTicker(marquee)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH);
+        PaymentNotificationPrivacy.INSTANCE.applyLockScreenPrivacy(
+                mBuilder,
+                context,
+                ChannelID,
+                drawable,
+                title
+        );
         Intent notifyIntent = new Intent(context, cls);
         PendingIntent intent = PendingIntent.getActivity(context, 0, notifyIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         mBuilder.setContentIntent(intent);

@@ -37,15 +37,17 @@
             android:textStyle="bold"
             tools:text="0.01000000 BTC" />
 
+        <!-- #713: wrap the full address, never mid-ellipsize - a
+             cut address cannot be verified. Monospace so the stripe
+             reads as bars. -->
         <TextView
             android:id="@+id/coinPickerAddress"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:ellipsize="middle"
-            android:singleLine="true"
+            android:fontFamily="@font/roboto_mono"
             android:textSize="12sp"
-            tools:text="bc1q...xyz" />
+            tools:text="bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4" />
 
         <com.google.android.material.chip.ChipGroup
             android:id="@+id/coinPickerChips"

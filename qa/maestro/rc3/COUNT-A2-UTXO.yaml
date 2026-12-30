@@ -1,0 +1,25 @@
+# Ad-hoc count of A2 unspents. Do not print addresses.
+appId: ${APP_ID}
+name: COUNT-A2-UTXO
+tags:
+- setup
+- sendmax
+- rc3
+---
+- runFlow:
+    file: ../subflows/open_collection.yaml
+    env: { COLLECTION: "A2" }
+- tapOn: "More options"
+- tapOn: "View Unspent Outputs"
+- extendedWaitUntil: { visible: { id: "utxo_item" }, timeout: 30000 }
+- takeScreenshot: COUNT-A2-UTXO-list
+- assertVisible: { id: "utxo_item_amount", index: 0, text: "[0-9.]+ BTC" }
+# Scroll so off-screen coins are in the list; we count from the hierarchy after the run.
+- scrollUntilVisible:
+    element: { id: "utxo_item_amount", index: 9 }
+    direction: DOWN
+    timeout: 15000
+    optional: true
+- takeScreenshot: COUNT-A2-UTXO-list-scrolled
+- back
+- back

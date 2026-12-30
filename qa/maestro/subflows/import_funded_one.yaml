@@ -1,0 +1,42 @@
+# Import one watch-only BIP84 collection from a testnet vpub (public account key).
+# Params: COLLECTION, KEY, KEY_LABEL
+appId: ${APP_ID}
+---
+- runFlow: home.yaml
+- runFlow:
+    when:
+      notVisible:
+        id: "rvItemCollectionTitle"
+        text: ${COLLECTION}
+    commands:
+      - runFlow:
+          file: paste_pubkey.yaml
+          env:
+            KEY: ${KEY}
+      - runFlow: reveal_create_new_collection.yaml
+      - tapOn:
+          id: "createNewCollection"
+      - extendedWaitUntil:
+          visible:
+            id: "bottomSheetInputField"
+          timeout: 20000
+      - tapOn:
+          id: "bottomSheetInputField"
+      - eraseText: 30
+      - inputText: ${KEY_LABEL}
+      - tapOn:
+          id: "bottomSheetConfirmPositiveBtn"
+      - extendedWaitUntil:
+          visible:
+            id: "collectionEdiText"
+          timeout: 30000
+      - tapOn:
+          id: "collectionEdiText"
+      - eraseText: 40
+      - inputText: ${COLLECTION}
+      - tapOn:
+          id: "saveCollectionMenuItem"
+      - runFlow: home.yaml
+- assertVisible:
+    id: "rvItemCollectionTitle"
+    text: ${COLLECTION}

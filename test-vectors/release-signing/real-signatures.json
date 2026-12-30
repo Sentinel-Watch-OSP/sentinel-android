@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "signerList": "docs/release-signers.md",
+  "note": "Real signatures from a listed release signer over a short plain text with no operational fields. They check the format against real wallet output; release tamper and threshold cases, and the whitespace and indentation cases, use throwaway keys only.",
+  "cases": [
+    {
+      "id": "ashigaru-mobile-max",
+      "signer": "maxtannahill",
+      "layout": "mobile",
+      "expect": "valid",
+      "provenance": {
+        "source": "Real Ashigaru Mobile signature (PayNym, Sign message) from the signer, Dec 2026."
+      },
+      "document": "Sentinel test\nLine two\nLine three",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel test\nLine two\nLine three\n\nBIP47: PM8TJfHaHuh5xgKoEbrkWaBtytb8qrRNYdmHzxiFcvacD6HpyyxvSV3VLKYsr6UvMxB4jvJP4xxNvCp2pRY3cJPNmLB2L8nYEttaFVszXSBjXNMy8cD9\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1HmVAPcz3hyETMnu4UzgJTw1mmrNcJKVB\n\nH+jgCaEq9Z4nJ2nPYwSzXvSdBYzdyhQjw+YnqUC2qVSTDJw7EXT/h5oKMa0BkH2HrP4T1OuxvM0h4q7RZb32hpY=\n-----END BITCOIN SIGNATURE-----\n",
+      "header": 31
+    },
+    {
+      "id": "ashigaru-desktop-max",
+      "signer": "maxtannahill",
+      "layout": "desktop",
+      "expect": "valid",
+      "provenance": {
+        "source": "Real Ashigaru Desktop export from the signer, Dec 2026, copied byte for byte (sha256 14fe7656c15e7d726dd1b2426a35c84f9184cd7bd385199cc0c7fa0d1aaa0b48)."
+      },
+      "document": "Sentinel test\nLine two\nLine three",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nAshigaru BIP47 signed message:\nSentinel test\nLine two\nLine three\n\nBIP47: PM8TJfHaHuh5xgKoEbrkWaBtytb8qrRNYdmHzxiFcvacD6HpyyxvSV3VLKYsr6UvMxB4jvJP4xxNvCp2pRY3cJPNmLB2L8nYEttaFVszXSBjXNMy8cD9\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1HmVAPcz3hyETMnu4UzgJTw1mmrNcJKVB\n\nICKVLJCf0fuvpIts+dIi7dPr5WyA+drJvIR+5rRyaUwnAFsToY2Y6RaFGnVFqZO+d1GId6pzDIWpTus3B1bthi8=\n-----END BITCOIN SIGNATURE-----\n",
+      "header": 32,
+      "sha256": "14fe7656c15e7d726dd1b2426a35c84f9184cd7bd385199cc0c7fa0d1aaa0b48"
+    }
+  ]
+}

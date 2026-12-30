@@ -64,11 +64,11 @@ There are two long-lived branches:
 - **`develop`** is the integration branch. Open work pull requests against
   `develop`. They are merged with a merge commit, so contributors keep credit.
 - **`master`** moves only at a release, through a merge-commit pull request
-  from `develop`. Each release merge commit is tagged `VX.Y.Z` (capital
-  `V`, matching V5.2.0, V5.1.2 and earlier). It should always build.
+  from `develop`. Each release merge commit is tagged `vX.Y.Z` (lowercase
+  `v`, for example `v6.1.0`). It should always build.
 
-Release candidates are tagged `VX.Y.Z-rc.N` on `develop` and published as
-pre-releases. Rebase-merge is not used. Back-merges from `master` to
+Release candidates are tagged `vX.Y.Z-dojobay.N` on the community fork and
+published there as pre-releases. Rebase-merge is not used. Back-merges from `master` to
 `develop` use a merge commit.
 
 ## Conventions
@@ -105,17 +105,21 @@ that describes the hole; see [SECURITY.md](SECURITY.md).
 
 ## Releases (maintainers)
 
-Bump `versionCode` and `versionName`, then:
-
-- For a release candidate, tag `VX.Y.Z-rc.N` on `develop` and publish it as a
-  pre-release.
+- For a release candidate, tag `vX.Y.Z-dojobay.N` on the community fork and
+  publish it there as a pre-release.
 - For a final release, merge `develop` into `master` with a merge commit and
-  tag `VX.Y.Z` on that merge commit.
+  tag `vX.Y.Z`.
 
-Each published release carries `Sentinel_VX.Y.Z_production.apk`, `SHA256SUMS` and
-`SHA256SUMS.asc`. Production APKs are signed locally with the release key,
-which is not in this repository. The OpenPGP signature on `SHA256SUMS` is
-made with the key in the README and in [`docs/verifying.md`](docs/verifying.md).
+From 6.1, each published release carries `Sentinel_vX.Y.Z_production.apk`,
+`sentinel-android-vX.Y.Z-source.zip`, `SHA256SUMS`, `MESSAGE.txt`,
+`UPDATE-NOTICE.txt`, and the BIP47 signature files
+`RELEASE-BIP47-SIGNATURE.<id>.txt` and `UPDATE-NOTICE-BIP47-SIGNATURE.<id>.txt`.
+The production APK is built unsigned in the pinned release container and signed
+offline with the release key, which is not in this repository. `MESSAGE.txt`
+and `UPDATE-NOTICE.txt` are signed in Ashigaru by 2 of the 3 release signers
+listed in [`docs/release-signers.md`](docs/release-signers.md). How to check a
+release is in [`docs/verifying.md`](docs/verifying.md). V6.0.0 keeps its
+capital `V` tag and its single OpenPGP signature, as published.
 
 ## License
 

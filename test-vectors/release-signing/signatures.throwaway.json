@@ -1,0 +1,242 @@
+{
+  "format": 1,
+  "signerList": "signer-list.throwaway.json",
+  "validHeaders": [
+    31,
+    32
+  ],
+  "cases": [
+    {
+      "id": "mobile-layout",
+      "description": "Ashigaru Mobile layout: text, blank line, BIP47 line",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nIMqIBNQUgrIVmqtrDL9884xqJFCSniu1faNMsK1upd74U7uTnHJlgm3lYWSLXS2YCVCLhbm9An6rZ53UBW0AjRk=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "valid",
+      "layout": "mobile",
+      "signer": "alice"
+    },
+    {
+      "id": "desktop-layout",
+      "description": "Ashigaru Desktop layout: prefix line, text, blank line, BIP47 line",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nAshigaru BIP47 signed message:\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJhsVbBaa22nzgXEZPxQtmqyHRowjMNB4uKmpQpd8MXg44oDdqyYun2by77Gr9btZ9BkUQxEfE1f5HdPvmiWSddiDYVDTf8EmbLBhoVoHW16AXG5X\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 114ud4V7BJ2h1rDk7yFxwcTD4SeraUTgFD\n\nH/Pk+KnEMn/0Jq4oFvZUlC3/q/mm652Ir9nkaJmGga6gT0GGTUwHnzFklTWIv7GtiH8dfFnAYjja42xkxWY37m8=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "valid",
+      "layout": "desktop",
+      "signer": "bob"
+    },
+    {
+      "id": "mobile-layout-carol",
+      "description": "Mobile layout from Carol",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJd9UpDx88KN15LvhsN8jE4yyq19sTN1u1ZCA7wNYw3N4DQheEpkQDiFWxrhr4xUmepdFcTbYg8F3Cz3FUhkQ4BWcEUa3fddYMP7myKtSx863FNaW\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1BNBMvDGSZPuqbxrS4We6SENESBLQSsgCc\n\nIEFTcATsS5OwPSwwFAmK/yXqfhSEK7/G96wahI8xyhJ7N6pGCMKxzYgIAaNm6g/TP/52u5mTPVrqSdBgMSjN/tE=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "valid",
+      "layout": "mobile",
+      "signer": "carol"
+    },
+    {
+      "id": "desktop-layout-alice",
+      "description": "Desktop layout from Alice",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nAshigaru BIP47 signed message:\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nH/flxbBZR5hzenY2CuCEHn6LOtTG0UsB1W8ulNRlJ8HJOVen8QtjH8AFC6oBhWM6YS0mZVmjzJeyARykMC/0Yc8=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "valid",
+      "layout": "desktop",
+      "signer": "alice"
+    },
+    {
+      "id": "indented-json-2-spaces",
+      "description": "Synthetic JSON payload indented with 2 spaces, mobile layout",
+      "document": "{\n  \"release\": {\n    \"name\": \"Sentinel\",\n    \"channel\": \"stable\"\n  },\n  \"notes\": [\n    \"line one\",\n    \"line two\"\n  ],\n  \"blank\": \"\"\n}",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\n{\n  \"release\": {\n    \"name\": \"Sentinel\",\n    \"channel\": \"stable\"\n  },\n  \"notes\": [\n    \"line one\",\n    \"line two\"\n  ],\n  \"blank\": \"\"\n}\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nIFEREoPyjugv/Lmp6H4qTXau49oECAWeFC3FPPeKnT2HOgk3yxfZAJFhMdtlUmqsJatQ6+yv752Ci37KJtgbkEk=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "valid",
+      "layout": "mobile",
+      "signer": "alice"
+    },
+    {
+      "id": "indented-json-4-spaces",
+      "description": "Synthetic JSON payload indented with 4 spaces, mobile layout",
+      "document": "{\n    \"release\": {\n        \"name\": \"Sentinel\",\n        \"channel\": \"stable\"\n    },\n    \"notes\": [\n        \"line one\",\n        \"line two\"\n    ],\n    \"blank\": \"\"\n}",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\n{\n    \"release\": {\n        \"name\": \"Sentinel\",\n        \"channel\": \"stable\"\n    },\n    \"notes\": [\n        \"line one\",\n        \"line two\"\n    ],\n    \"blank\": \"\"\n}\n\nBIP47: PM8TJhsVbBaa22nzgXEZPxQtmqyHRowjMNB4uKmpQpd8MXg44oDdqyYun2by77Gr9btZ9BkUQxEfE1f5HdPvmiWSddiDYVDTf8EmbLBhoVoHW16AXG5X\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 114ud4V7BJ2h1rDk7yFxwcTD4SeraUTgFD\n\nHwMU46CyaAjIzjQHOLyzPiQaMXmRoKfMEdfkURb+u5vLZVkawkW48uEr5cAoTfd/TuIIVAXDG17euqU1k+BUvUk=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "valid",
+      "layout": "mobile",
+      "signer": "bob"
+    },
+    {
+      "id": "indented-json-desktop",
+      "description": "Synthetic JSON payload indented with 4 spaces, desktop layout",
+      "document": "{\n    \"release\": {\n        \"name\": \"Sentinel\",\n        \"channel\": \"stable\"\n    },\n    \"notes\": [\n        \"line one\",\n        \"line two\"\n    ],\n    \"blank\": \"\"\n}",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nAshigaru BIP47 signed message:\n{\n    \"release\": {\n        \"name\": \"Sentinel\",\n        \"channel\": \"stable\"\n    },\n    \"notes\": [\n        \"line one\",\n        \"line two\"\n    ],\n    \"blank\": \"\"\n}\n\nBIP47: PM8TJd9UpDx88KN15LvhsN8jE4yyq19sTN1u1ZCA7wNYw3N4DQheEpkQDiFWxrhr4xUmepdFcTbYg8F3Cz3FUhkQ4BWcEUa3fddYMP7myKtSx863FNaW\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1BNBMvDGSZPuqbxrS4We6SENESBLQSsgCc\n\nH641STncN5j8au0ijYZgEI0yNq3XOWycTXd1JoeQuRn1GiFlQdDftyzKG1wL5+3x8aWCRpzkXzhb+MO0ydyoQio=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "valid",
+      "layout": "desktop",
+      "signer": "carol"
+    },
+    {
+      "id": "indented-json-split-bip47-line",
+      "description": "Synthetic indented JSON payload whose 'BIP47:' and code are on separate lines",
+      "document": "{\n    \"release\": {\n        \"name\": \"Sentinel\"\n    },\n    \"notes\": [\n        \"line one\"\n    ]\n}",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\n{\n    \"release\": {\n        \"name\": \"Sentinel\"\n    },\n    \"notes\": [\n        \"line one\"\n    ]\n}\n\nBIP47:\nPM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nHwNwIihmV2tqptdU8L5aZKHUYsGk713zdB42Y/gYRrJPS/fuTLBPV0qJ4KMNraqgM6EubpdzwBoyCd9i38Phaaw=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "layout",
+      "bitcoinMessageValid": true
+    },
+    {
+      "id": "body-only",
+      "description": "Signed text is the document alone, no BIP47 line",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nII2KL/Q4PXHojUJGJQ+BlL0mcCN1K2l8NIIZHgYwAfnkNaeBTAZWDTPGnkmw9XNcubKq4y0hPcgN9y59A1+T5uQ=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "layout"
+    },
+    {
+      "id": "trailing-newline",
+      "description": "Newline after the BIP47 line",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nHyK9Nmst1WQDs/m32et6SNwbrZcrfpx6DmdkJ3ObnExiFv1jxU3/IJVE/njbYo5EsVB8lKbi5Zz+fGRxjQ5J4TA=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "layout"
+    },
+    {
+      "id": "single-newline",
+      "description": "One newline instead of a blank line before BIP47",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nIHRjBiH0qvUhuHchcsBbbPUuw6Bt//snMMUh5yswZk23GZr1RkF5jlxG7ETrdkhhEFOB/ogC6juWWuVSOmV4SbA=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "layout"
+    },
+    {
+      "id": "two-blank-lines",
+      "description": "Two blank lines before BIP47 (document with a trailing newline)",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nIG+OeB8D1d69dDYS3Hs18t+2tb5HEwSkAJc2qvGny7AfHTMvsX/twUl67Kxf3nLXZFMTR1VYYOIWO8oArWSUuHQ=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "layout"
+    },
+    {
+      "id": "split-bip47-line",
+      "description": "'BIP47:' and the code on separate lines",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47:\nPM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nIFAmITvbg5cYCTykyhRmrt9b4a4KlopDsWPP/uQMH/rVX3yGhAihrNHfB6p6btz2spYt2L9JaBR5odU4E8Ju7dw=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "layout"
+    },
+    {
+      "id": "crlf",
+      "description": "CRLF line endings throughout",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\r\nSentinel release attestation\r\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\r\nVersion: 6.1.0\r\nTag: v6.1.0\r\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\r\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\r\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\r\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\r\n\r\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\r\n-----BEGIN BITCOIN SIGNATURE-----\r\nVersion: Bitcoin-qt (1.0)\r\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\r\n\r\nIGzOuZFtyz6z57Y9AIEwvQtfNkzAQCpM810r9ks2R9dOLPdjGh0b/L7vZ77BsFke1ck+/NGeS4dtb4nef2ZUQFg=\r\n-----END BITCOIN SIGNATURE-----\r\n",
+      "expect": "line-endings"
+    },
+    {
+      "id": "desktop-prefix-lowercase",
+      "description": "Desktop prefix with changed case",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nAshigaru bip47 signed message:\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nH0TiFrtdLqIf/AEI+rfXSVkYhSlKf6I+da38d1OzBnFQJ2tNbOgTDWBiKVWkIWxZVeOhXIFc7MdmyejAxrTGFAs=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "layout"
+    },
+    {
+      "id": "desktop-prefix-no-colon",
+      "description": "Desktop prefix without its colon",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nAshigaru BIP47 signed message\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nH2AdadogEYBJMJOw7DaDK0IGkq2jhXbTCtl/wYvHfsGyKHx38iNFb6r0+Xe8zO7FpnFxVqBJk88f2LLpeKhoweQ=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "layout"
+    },
+    {
+      "id": "desktop-prefix-changed-word",
+      "description": "Desktop prefix with a changed word",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nAshigaru BIP47 signed text:\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nH1LqIxWFuzS8wcZZ/jNd7euDAVWhfmaP+6iZhq3PRlfLDfHW0pX5ZgcF8852B+eiTrW+wlbTDdTKROncPx0+Fxc=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "layout"
+    },
+    {
+      "id": "desktop-prefix-extra-newline",
+      "description": "A blank line after the Desktop prefix",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nAshigaru BIP47 signed message:\n\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nH1R3UTss6QzkBsHxgfIqIgfIrYSzcENOrZ4pFjifwJiPDptoc5AoWAOH4A+BG3cfl1D2UyAhvMe270BTjqBrJbM=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "layout"
+    },
+    {
+      "id": "other-prefix",
+      "description": "An unknown first line",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel signed message:\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nH3qZGAqJetLbcgsWTTjTdb1Ucssw2wTjXtwzSdKIyw7iRW5TLiid4ZEB7uAJ+wmzMAV9NoEiakwf1VB5YdA3xEQ=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "layout"
+    },
+    {
+      "id": "desktop-prefix-crlf",
+      "description": "Desktop prefix ending in CRLF",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nAshigaru BIP47 signed message:\r\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nIE2b8bCLZKLVWeM36llBOdFG2mUAMuHWE/ouJtmxhbKCV4GeHa3HmeESN8ve5amAhDCM5l22p0IZbPwVaY0ayN0=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "line-endings"
+    },
+    {
+      "id": "desktop-trailing-newline",
+      "description": "Desktop layout with a newline after the BIP47 line",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nAshigaru BIP47 signed message:\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nHwN13MxluGexgARxdC4nszcR1nnOK+F1IZSRbINwC3NgQIw52JpXeRxGpJ2z+Eij1KYr+mOf30/5ueXEB8f19M0=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "layout"
+    },
+    {
+      "id": "document-mismatch",
+      "description": "Valid signature over a different text",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.1\nTag: v6.1.1\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nIL3+jv9vX1p+kxqisjy4fzOE2sKC7PmigdSSNPIkDsPYClgfZ+B7XnCzj2UsL+Kn+UEuPAS2INXFWawaBTA0N4w=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "document-mismatch"
+    },
+    {
+      "id": "tampered-signed-text",
+      "description": "Signed text changed after signing, document changed to match",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.1\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.1\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nIMqIBNQUgrIVmqtrDL9884xqJFCSniu1faNMsK1upd74U7uTnHJlgm3lYWSLXS2YCVCLhbm9An6rZ53UBW0AjRk=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "bad-signature"
+    },
+    {
+      "id": "unknown-code",
+      "description": "A payment code that isn't on the list",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJJqraCyDfgawNcTRMX3JGwnfsH7GFLEVMdvC9nFgxokqHB1XicPzL7DkDf3MbyhCEjnn1bZnNQPoVepAANDp4Z3PcwP9JZym2MYctb1eEDPDBnXa\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 15tTbkTgb9nJTDUjtZzeV6mu3PVr5tjJfM\n\nH5uagtaoWTNXUWw4RGQpfI+MZTGfNsJ/8HP76yfTiuFTaBGMhxvgH/IoDuk+rLzCfeayAUoaG9f4zkKZ71aakbs=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "unknown-code"
+    },
+    {
+      "id": "testnet-address",
+      "description": "Address line is the code's testnet notification address",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: mt7viQyahpB8rdKE58me6PKLwsw2UHFxhR\n\nIMqIBNQUgrIVmqtrDL9884xqJFCSniu1faNMsK1upd74U7uTnHJlgm3lYWSLXS2YCVCLhbm9An6rZ53UBW0AjRk=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "address-mismatch"
+    },
+    {
+      "id": "child-1-address",
+      "description": "Signed with child 1 and its address, not the notification address",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1CKmsoJ2Wf9qCmpzybeDWb91MUvzw3yYdQ\n\nIBuvB88ShLz6vP3JnYee3W910RwMuk+W8lZ/T27ag1LpXpbVfzhLDHFpfzgtd9zkFysMQvmciK2Hq1bF4gRJ9ok=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "address-mismatch"
+    },
+    {
+      "id": "wrong-key-pinned-address",
+      "description": "Signed with child 1 but claims the notification address",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nIBuvB88ShLz6vP3JnYee3W910RwMuk+W8lZ/T27ag1LpXpbVfzhLDHFpfzgtd9zkFysMQvmciK2Hq1bF4gRJ9ok=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "bad-signature"
+    },
+    {
+      "id": "other-signers-key",
+      "description": "Bob's key signs a text naming Alice's code",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nIKit5KMuBmtV388xWjmhEE6V79acwe9xzBqcP2c/BgWRLynhlyadvvkbrEiA7dpwAQxLt4bLqDzhBXWP86lFfUE=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "bad-signature"
+    },
+    {
+      "id": "uncompressed-header",
+      "description": "Signature header 28",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nHMqIBNQUgrIVmqtrDL9884xqJFCSniu1faNMsK1upd74U7uTnHJlgm3lYWSLXS2YCVCLhbm9An6rZ53UBW0AjRk=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "bad-header"
+    },
+    {
+      "id": "header-35",
+      "description": "Signature header 35",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nI8qIBNQUgrIVmqtrDL9884xqJFCSniu1faNMsK1upd74U7uTnHJlgm3lYWSLXS2YCVCLhbm9An6rZ53UBW0AjRk=\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "bad-header"
+    },
+    {
+      "id": "short-signature",
+      "description": "64-byte signature",
+      "document": "Sentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+      "signatureFile": "-----BEGIN BITCOIN SIGNED MESSAGE-----\nSentinel release attestation\nRepo: github.com/Sentinel-Watch-OSP/sentinel-android\nVersion: 6.1.0\nTag: v6.1.0\nCommit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6\nSHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100\nAPK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e\nSigning cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2\n\nBIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt\n-----BEGIN BITCOIN SIGNATURE-----\nVersion: Bitcoin-qt (1.0)\nAddress: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho\n\nIMqIBNQUgrIVmqtrDL9884xqJFCSniu1faNMsK1upd74U7uTnHJlgm3lYWSLXS2YCVCLhbm9An6rZ53UBW0AjQ==\n-----END BITCOIN SIGNATURE-----\n",
+      "expect": "signature-encoding"
+    }
+  ]
+}

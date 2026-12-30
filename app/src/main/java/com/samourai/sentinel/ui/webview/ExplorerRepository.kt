@@ -22,7 +22,19 @@ class ExplorerRepository {
     @Volatile
     private var probeRecord: ExplorerProbeMemory.Record? = null
 
+    /**
+     * Last confirmed reachable probe for this explorer. Kept when a
+     * later check times out, and cleared on a definitive failure or
+     * an invalidation (Tor restart, SOCKS generation, network change).
+     */
+    @Volatile
+    private var lastConfirmed: Confirmed? = null
+
+    data class Confirmed(val key: String, val atMillis: Long)
+
     fun rememberedProbe(): ExplorerProbeMemory.Record? = probeRecord
+
+    fun lastConfirmed(): Confirmed? = lastConfirmed
 
     fun rememberProbe(
         key: String,
@@ -39,11 +51,17 @@ class ExplorerRepository {
             socksGeneration,
             socksEndpoint,
         )
+        when (outcome) {
+            ExplorerProbeOutcome.REACHABLE -> lastConfirmed = Confirmed(key, atMillis)
+            ExplorerProbeOutcome.UNREACHABLE -> lastConfirmed = null
+            ExplorerProbeOutcome.UNCONFIRMED, ExplorerProbeOutcome.PENDING -> Unit
+        }
     }
 
     /** Drops a result from a Tor session that is no longer the live one. */
     fun forgetProbe() {
         probeRecord = null
+        lastConfirmed = null
     }
 
     fun facts(): ExplorerBinding.ExplorerFacts = ExplorerBinding.ExplorerFacts(

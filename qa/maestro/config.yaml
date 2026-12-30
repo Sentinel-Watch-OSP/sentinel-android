@@ -64,7 +64,6 @@ executionOrder:
   - SYNC-17
   - SYNC-18
   - PIN-17
-  - PIN-18
   - SET-01
   - SET-05
   - SET-06
@@ -88,8 +87,12 @@ executionOrder:
   - COL-16
   - COL-11
   - RCV-10
+  - COL-23
+  - COL-23-restore
   - COL-18
   - ROB-07
   - PIN-10
   - PIN-06
   - ZZ-RESTORE
+  - PIN-18
+  - PIN-MATRIX

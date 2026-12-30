@@ -98,7 +98,7 @@ class ExplorerHealthTest {
     }
 
     @Test
-    fun `a timeout result expires before the three minute window`() {
+    fun `a timeout result expires before the grace window`() {
         val now = 1_700_000_000_000L
         val key = "PAIRED:http://explorer.example"
         val short = ExplorerProbeMemory.UNCONFIRMED_FRESH_FOR_MS
@@ -125,26 +125,30 @@ class ExplorerHealthTest {
     }
 
     @Test
-    fun `the second line is tap to retry unless the row is green`() {
+    fun `the second line is tap to retry only after the grace window or a hard failure`() {
         val operator = "SG Directory Dojo"
         assertEquals("Checking… 0s", explorerCheckingLabel(0))
         assertEquals("Checking… 12s", explorerCheckingLabel(12_000))
         assertEquals("Checking… 12s", explorerCheckingLabel(12_999))
         assertEquals("Checking… 0s", explorerCheckingLabel(-5))
-        assertEquals("Tap to retry", explorerDetailText(ExplorerHealth.CHECKING, operator))
-        assertEquals("Tap to retry", explorerDetailText(ExplorerHealth.UNCONFIRMED, operator))
-        assertEquals("Tap to retry", explorerDetailText(ExplorerHealth.UNREACHABLE, operator))
-        assertEquals(operator, explorerDetailText(ExplorerHealth.BOUND, operator))
-        assertNull(explorerDetailText(ExplorerHealth.BOUND, " "))
-        assertNull(explorerDetailText(ExplorerHealth.TOR_STARTING, operator))
-        assertNull(explorerDetailText(ExplorerHealth.TOR_REQUIRED, operator))
-        assertNull(explorerDetailText(ExplorerHealth.NONE, operator))
-        assertNull(explorerDetailText(ExplorerHealth.THIRD_PARTY, operator))
-        assertTrue(explorerRowRetryable(ExplorerHealth.CHECKING))
-        assertTrue(explorerRowRetryable(ExplorerHealth.UNCONFIRMED))
-        assertTrue(explorerRowRetryable(ExplorerHealth.UNREACHABLE))
-        assertFalse(explorerRowRetryable(ExplorerHealth.BOUND))
-        assertFalse(explorerRowRetryable(ExplorerHealth.TOR_STARTING))
+        assertNull(explorerDetailText(ExplorerHealth.CHECKING, operator, showRetry = false))
+        assertEquals("Tap to retry", explorerDetailText(ExplorerHealth.CHECKING, operator, showRetry = true))
+        assertEquals("Tap to retry", explorerDetailText(ExplorerHealth.UNCONFIRMED, operator, showRetry = true))
+        assertEquals("Tap to retry", explorerDetailText(ExplorerHealth.UNREACHABLE, operator, showRetry = true))
+        assertEquals(operator, explorerDetailText(ExplorerHealth.BOUND, operator, showRetry = false))
+        assertNull(explorerDetailText(ExplorerHealth.BOUND, " ", showRetry = false))
+        assertNull(explorerDetailText(ExplorerHealth.TOR_STARTING, operator, showRetry = false))
+        assertEquals("Tap to retry", explorerDetailText(ExplorerHealth.TOR_STARTING, operator, showRetry = true))
+        assertNull(explorerDetailText(ExplorerHealth.TOR_REQUIRED, operator, showRetry = true))
+        assertNull(explorerDetailText(ExplorerHealth.NONE, operator, showRetry = true))
+        assertNull(explorerDetailText(ExplorerHealth.THIRD_PARTY, operator, showRetry = false))
+        assertFalse(explorerRowRetryable(ExplorerHealth.CHECKING, showRetry = false))
+        assertTrue(explorerRowRetryable(ExplorerHealth.CHECKING, showRetry = true))
+        assertTrue(explorerRowRetryable(ExplorerHealth.UNCONFIRMED, showRetry = true))
+        assertTrue(explorerRowRetryable(ExplorerHealth.UNREACHABLE, showRetry = true))
+        assertFalse(explorerRowRetryable(ExplorerHealth.BOUND, showRetry = true))
+        assertFalse(explorerRowRetryable(ExplorerHealth.TOR_STARTING, showRetry = false))
+        assertTrue(explorerRowRetryable(ExplorerHealth.TOR_STARTING, showRetry = true))
         val strings = source(
             "src/main/res/values/strings.xml",
             "app/src/main/res/values/strings.xml",

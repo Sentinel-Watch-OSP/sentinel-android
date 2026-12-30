@@ -8,12 +8,17 @@ tags:
 properties:
   plan: 'ROB-11: Double-tap COMPOSE opens one Unsigned Transaction screen'
   expect: pass
-  known: Only COMPOSE is double-tapped (BROADCAST is never tapped by this suite)
+  known: COMPOSE is double-tapped by id (never a coordinate tap, never Broadcast). The second tap is skipped if Broadcast is already visible. A coordinate double-tap could land on Broadcast if compose is
+    fast.
 ---
 - runFlow:
     file: ../subflows/open_collection.yaml
     env: { COLLECTION: "My Wallet" }
 - tapOn: { id: "bottom_nav_send" }
+- scrollUntilVisible:
+    element: { id: "composeBtn" }
+    direction: DOWN
+    timeout: 30000
 - extendedWaitUntil: { visible: { id: "composeBtn" }, timeout: 30000 }
 - extendedWaitUntil:
     visible: { id: "totalBTC", text: "[0-9.]+ BTC" }
@@ -24,7 +29,35 @@ properties:
 - tapOn: { id: "btcEditText" }
 - eraseText: 20
 - inputText: "0.001"
-- doubleTapOn: { id: "composeBtn" }
+# Never use a coordinate double-tap: Broadcast can appear in the same
+# bottom-of-screen region after a fast compose. Tap composeBtn by id only,
+# and skip the second tap if Broadcast is already visible.
+# Do not use the helper's uiautomator dump here: it conflicts with Maestro.
+# Dismiss the amount keyboard first so it does not cover COMPOSE or the slider.
+- hideKeyboard
+- waitForAnimationToEnd: { timeout: 2000 }
+- scrollUntilVisible:
+    element: { id: "composeBtn" }
+    direction: DOWN
+    timeout: 30000
+- assertNotVisible:
+    id: "broadCastTransactionBtn"
+    label: "Broadcast is not on screen before COMPOSE"
+- tapOn:
+    id: "composeBtn"
+    label: "First COMPOSE tap (id-resolved, never Broadcast)"
+- waitForAnimationToEnd: { timeout: 500 }
+- runFlow:
+    when:
+      notVisible: { id: "broadCastTransactionBtn" }
+    commands:
+      - runFlow:
+          when:
+            visible: { id: "composeBtn" }
+          commands:
+            - tapOn:
+                id: "composeBtn"
+                label: "Second COMPOSE tap; skipped if Broadcast already visible"
 - extendedWaitUntil: { visible: { id: "broadCastTransactionBtn" }, timeout: 60000 }
 - back
 - waitForAnimationToEnd: { timeout: 3000 }

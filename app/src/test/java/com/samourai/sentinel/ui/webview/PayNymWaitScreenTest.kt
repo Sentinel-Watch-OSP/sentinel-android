@@ -11,11 +11,15 @@ import android.widget.TextView
 import androidx.lifecycle.MutableLiveData
 import androidx.test.core.app.ApplicationProvider
 import com.samourai.sentinel.R
+import com.samourai.sentinel.core.access.AccessFactory
+import com.samourai.sentinel.test.LiveActivities
+import com.samourai.sentinel.ui.utils.PrefsUtil
 import com.samourai.sentinel.tor.EnumTorState
 import com.samourai.sentinel.tor.SentinelTorManager
 import com.samourai.sentinel.tor.TorState
 import com.samourai.sentinel.ui.dojo.PayNymPage
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -27,6 +31,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import androidx.webkit.WebViewFeature
 import org.robolectric.annotation.Config
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.context.GlobalContext
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowDialog
@@ -51,9 +60,28 @@ class ShadowWebViewFeatureProxySupported {
 @Config(sdk = [34], shadows = [ShadowWebViewFeatureProxySupported::class], instrumentedPackages = ["androidx.webkit"])
 class PayNymWaitScreenTest {
 
+    private val activities = LiveActivities()
+
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val nym = "+91xTx93x3"
     private val page = PayNymPage.urlFor(nym)!!
+
+    @Before
+    fun admitSession() {
+        if (GlobalContext.getOrNull() != null) stopKoin()
+        val access = AccessFactory.getInstance(app)
+        access.admitSession()
+        startKoin {
+            androidContext(app)
+            modules(
+                module {
+                    single { access }
+                    single { PrefsUtil(app) }
+                    single { ExplorerRepository() }
+                }
+            )
+        }
+    }
 
     private fun setTor(state: EnumTorState, progress: Int) {
         val f = SentinelTorManager::class.java.getDeclaredField("torStateLiveDataPrivate").apply { isAccessible = true }
@@ -63,7 +91,17 @@ class PayNymWaitScreenTest {
     }
 
     @After
-    fun torOff() = setTor(EnumTorState.OFF, 0)
+    fun tearDown() {
+        try {
+            activities.closeAll()
+        } finally {
+            setTor(EnumTorState.OFF, 0)
+            if (GlobalContext.getOrNull() != null) stopKoin()
+            val field = AccessFactory::class.java.getDeclaredField("sessionAdmitted")
+            field.isAccessible = true
+            field.setBoolean(null, false)
+        }
+    }
 
     private fun looper() = shadowOf(Looper.getMainLooper())
 
@@ -73,7 +111,7 @@ class PayNymWaitScreenTest {
     private fun open(): ExplorerWebViewActivity {
         setTor(EnumTorState.STARTING, 40)
         val intent = PayNymPage.intent(app, page)!!
-        val activity = Robolectric.buildActivity(ExplorerWebViewActivity::class.java, intent).setup().get()
+        val activity = activities.track(Robolectric.buildActivity(ExplorerWebViewActivity::class.java, intent)).setup().get()
         looper().idle()
         return activity
     }

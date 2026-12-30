@@ -1,8 +1,11 @@
 package com.samourai.sentinel.ui.settings
 
+import com.samourai.sentinel.core.DojoContact
+import com.samourai.sentinel.core.DojoReachability
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 
@@ -15,19 +18,26 @@ class KeyRegistrationBurstTest {
     @Before
     fun resetBurstState() {
         KeyRegistrationBurst.markFinished()
+        DojoReachability.reset()
+    }
+
+    @After
+    fun clearReachability() {
+        KeyRegistrationBurst.markFinished()
+        DojoReachability.reset()
     }
 
     @Test
     fun progress_counts_attempts_under_the_renamed_vocabulary() {
         val text = KeyRegistrationBurst.progressText(14, 19)
         assertEquals(
-            "Registering derivation paths with Dojo\u2026\n14 of 19",
+            "Registering paths\u2026\n14 of 19",
             text
         )
         // #488: the counter is the whole of the last line, so a tick
         // cannot reflow the label.
         assertEquals(
-            listOf("Registering derivation paths with Dojo\u2026", "14 of 19"),
+            listOf("Registering paths\u2026", "14 of 19"),
             text.split('\n')
         )
     }
@@ -46,7 +56,7 @@ class KeyRegistrationBurstTest {
         // item failed - the completion must name the delta, not just say
         // "partial".
         assertEquals(
-            "Dojo connected (18 of 19 derivation paths registered, 1 failed - retry pairing to re-register)",
+            "Dojo connected (18 of 19 derivation paths registered, 1 failed - Retry failed paths)",
             KeyRegistrationBurst.resultText(18, 1, 19)
         )
     }
@@ -56,7 +66,9 @@ class KeyRegistrationBurstTest {
         val text = KeyRegistrationBurst.resultText(17, 0, 19)
         assertTrue(text.contains("17 of 19 derivation paths registered"))
         assertFalse(text.contains("0 failed"))
-        assertTrue(text.contains("retry pairing to re-register"))
+        assertTrue(text.contains(KeyRegistrationBurst.RETRY_FAILED_PATHS))
+        assertFalse(text.contains("retry pairing"))
+        assertFalse(text.contains("unpair"))
     }
 
     @Test
@@ -81,7 +93,7 @@ class KeyRegistrationBurstTest {
         KeyRegistrationBurst.begin(19)
         KeyRegistrationBurst.onItemStarted(14)
         assertEquals(
-            "Registering derivation paths with Dojo\u2026\n14 of 19",
+            "Registering paths\u2026\n14 of 19",
             KeyRegistrationBurst.statusText("Enabled")
         )
     }
@@ -91,11 +103,11 @@ class KeyRegistrationBurstTest {
         KeyRegistrationBurst.markStarted()
         KeyRegistrationBurst.complete(18, 1, 19)
         assertEquals(
-            "Enabled (18 of 19 registered)",
+            "18 of 19 registered",
             KeyRegistrationBurst.residueText(18, 19)
         )
         assertEquals(
-            "Enabled (18 of 19 registered)",
+            "18 of 19 registered",
             KeyRegistrationBurst.statusText("Enabled")
         )
         KeyRegistrationBurst.markStarted()
@@ -131,7 +143,7 @@ class KeyRegistrationBurstTest {
                 BurstEvent.Progress(0, 3),
                 BurstEvent.Progress(1, 3),
                 BurstEvent.Progress(2, 3),
-                BurstEvent.Finished(2, 1, 3)
+                BurstEvent.Finished(2, 1, 3, confirmedReachable = true)
             ),
             seen
         )
@@ -165,6 +177,70 @@ class KeyRegistrationBurstTest {
     }
 
     @Test
+    fun a_cleared_in_flight_round_tells_listeners_to_redraw() {
+        KeyRegistrationBurst.markStarted()
+        val seen = mutableListOf<BurstEvent>()
+        val listener: (BurstEvent) -> Unit = { seen.add(it) }
+        KeyRegistrationBurst.subscribe(listener)
+        KeyRegistrationBurst.begin(4)
+        KeyRegistrationBurst.onItemStarted(1)
+        KeyRegistrationBurst.discardFailedPaths()
+        KeyRegistrationBurst.complete(1, 0, 4)
+        KeyRegistrationBurst.unsubscribe(listener)
+        assertTrue(seen.any { it is BurstEvent.Cleared })
+        assertTrue(seen.none { it is BurstEvent.Finished })
+        assertFalse(KeyRegistrationBurst.inFlight)
+        assertFalse(KeyRegistrationBurst.isInvalidated())
+        assertEquals("Enabled", KeyRegistrationBurst.statusText("Enabled"))
+    }
+
+    @Test
+    fun markFinished_redraws_a_visible_round_and_stays_silent_for_an_empty_wallet() {
+        KeyRegistrationBurst.markStarted()
+        val seen = mutableListOf<BurstEvent>()
+        val listener: (BurstEvent) -> Unit = { seen.add(it) }
+        KeyRegistrationBurst.subscribe(listener)
+        KeyRegistrationBurst.begin(2)
+        KeyRegistrationBurst.markFinished()
+        assertEquals(listOf(BurstEvent.Progress(0, 2), BurstEvent.Cleared), seen)
+        KeyRegistrationBurst.unsubscribe(listener)
+
+        KeyRegistrationBurst.markStarted()
+        val silent = mutableListOf<BurstEvent>()
+        val silentListener: (BurstEvent) -> Unit = { silent.add(it) }
+        KeyRegistrationBurst.subscribe(silentListener)
+        KeyRegistrationBurst.markFinished()
+        KeyRegistrationBurst.unsubscribe(silentListener)
+        assertTrue(silent.isEmpty())
+    }
+
+    @Test
+    fun an_empty_wallet_after_a_completed_or_discarded_round_publishes_nothing() {
+        KeyRegistrationBurst.markStarted()
+        KeyRegistrationBurst.begin(3)
+        KeyRegistrationBurst.onItemStarted(2)
+        KeyRegistrationBurst.complete(3, 0, 3)
+        assertNoClearedOnEmptyWalletFinish()
+
+        KeyRegistrationBurst.markStarted()
+        KeyRegistrationBurst.begin(3)
+        KeyRegistrationBurst.onItemStarted(1)
+        KeyRegistrationBurst.complete(2, 1, 3)
+        KeyRegistrationBurst.discardFailedPaths()
+        assertNoClearedOnEmptyWalletFinish()
+    }
+
+    private fun assertNoClearedOnEmptyWalletFinish() {
+        val seen = mutableListOf<BurstEvent>()
+        val listener: (BurstEvent) -> Unit = { seen.add(it) }
+        KeyRegistrationBurst.subscribe(listener)
+        assertTrue(KeyRegistrationBurst.markStarted())
+        KeyRegistrationBurst.markFinished()
+        KeyRegistrationBurst.unsubscribe(listener)
+        assertTrue(seen.none { it is BurstEvent.Cleared })
+    }
+
+    @Test
     fun the_empty_wallet_silent_reset_publishes_nothing() {
         // #98's silence leg must survive the seam: no event, no snackbar
         // for an empty wallet's skipped burst.
@@ -175,5 +251,42 @@ class KeyRegistrationBurstTest {
         KeyRegistrationBurst.markFinished()
         KeyRegistrationBurst.unsubscribe(listener)
         assertTrue(seen.isEmpty())
+    }
+
+    @Test
+    fun a_successful_complete_confirms_reachability_even_with_no_subscriber() {
+        // #779: complete() confirms process-wide, so a mid-burst DojoError
+        // does not survive even if the Network page was destroyed mid-round.
+        DojoReachability.recordHttp(500, errorEnvelope = false, now = 10L)
+        assertTrue(DojoReachability.current is DojoContact.DojoError)
+        KeyRegistrationBurst.markStarted()
+        KeyRegistrationBurst.complete(20, 0, 20)
+        assertTrue(DojoReachability.current is DojoContact.Reachable)
+    }
+
+    @Test
+    fun a_partial_round_with_at_least_one_registration_also_confirms() {
+        DojoReachability.recordHttp(400, errorEnvelope = false, now = 10L)
+        KeyRegistrationBurst.markStarted()
+        KeyRegistrationBurst.complete(10, 10, 20)
+        assertTrue(DojoReachability.current is DojoContact.Reachable)
+    }
+
+    @Test
+    fun a_fully_failed_complete_leaves_the_last_real_contact() {
+        DojoReachability.recordHttp(500, errorEnvelope = false, now = 10L)
+        val before = DojoReachability.current
+        KeyRegistrationBurst.markStarted()
+        KeyRegistrationBurst.complete(0, 20, 20)
+        assertEquals(before, DojoReachability.current)
+        assertTrue(DojoReachability.current is DojoContact.DojoError)
+    }
+
+    @Test
+    fun the_empty_wallet_silent_reset_does_not_confirm_reachability() {
+        DojoReachability.recordHttp(500, errorEnvelope = false, now = 10L)
+        KeyRegistrationBurst.markStarted()
+        KeyRegistrationBurst.markFinished()
+        assertTrue(DojoReachability.current is DojoContact.DojoError)
     }
 }

@@ -21,7 +21,6 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.annotation.VisibleForTesting
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.webkit.*
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -31,6 +30,7 @@ import com.samourai.sentinel.data.Tx
 import com.samourai.sentinel.databinding.ActivityExplorerWebViewBinding
 import com.samourai.sentinel.tor.EnumTorState
 import com.samourai.sentinel.tor.SentinelTorManager
+import com.samourai.sentinel.ui.SentinelActivity
 import com.samourai.sentinel.ui.dojo.PayNymPage
 import com.samourai.sentinel.ui.utils.showFloatingSnackBar
 import org.koin.java.KoinJavaComponent.inject
@@ -39,7 +39,7 @@ import java.io.ByteArrayInputStream
 import java.net.InetSocketAddress
 
 
-class ExplorerWebViewActivity : AppCompatActivity() {
+class ExplorerWebViewActivity : SentinelActivity() {
 
     lateinit var client: WebViewClient
     var tx: Tx? = null
@@ -87,8 +87,7 @@ class ExplorerWebViewActivity : AppCompatActivity() {
 
     private val explorerRepository: ExplorerRepository by inject(ExplorerRepository::class.java)
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    override fun onCreateAdmitted(savedInstanceState: Bundle?) {
         binding = ActivityExplorerWebViewBinding.inflate(layoutInflater)
         val view = binding.root
         setContentView(view)
@@ -601,8 +600,11 @@ class ExplorerWebViewActivity : AppCompatActivity() {
         payNymTimer.removeCallbacks(payNymTimeout)
         blockedDialog?.dismiss()
         blockedDialog = null
-        binding.webView.stopLoading()
-        binding.webView.destroy()
+        // Bounced by the session gate before the view is inflated (#694).
+        if (::binding.isInitialized) {
+            binding.webView.stopLoading()
+            binding.webView.destroy()
+        }
         super.onDestroy()
     }
 

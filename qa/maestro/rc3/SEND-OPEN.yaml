@@ -1,0 +1,15 @@
+appId: ${APP_ID}
+name: SEND-OPEN
+tags:
+  - rc3
+---
+# Open Send on ${COLLECTION} and stop with the total drawn. Never compose/broadcast.
+- runFlow: ../subflows/home.yaml
+- runFlow:
+    file: ../subflows/open_collection.yaml
+    env: { COLLECTION: "${COLLECTION}" }
+- tapOn: { id: "bottom_nav_send" }
+- extendedWaitUntil:
+    visible: { id: "totalBTC", text: "[0-9.]+ BTC" }
+    timeout: 60000
+- takeScreenshot: SEND-OPEN-total

@@ -21,6 +21,6 @@ properties:
     commands:
       - tapOn: { id: "buttonBIP44" }
       - tapOn: { id: "nextBtn" }
-- extendedWaitUntil: { visible: { id: "createNewCollection" }, timeout: 20000 }
+- runFlow: ../subflows/reveal_create_new_collection.yaml
 - back
 - runFlow: ../subflows/home_basic.yaml

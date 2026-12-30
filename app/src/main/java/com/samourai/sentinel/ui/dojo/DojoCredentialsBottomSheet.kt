@@ -20,7 +20,12 @@ import com.google.zxing.WriterException
 import com.google.zxing.client.android.Contents
 import com.google.zxing.client.android.encode.QRCodeEncoder
 import com.samourai.sentinel.R
+import com.samourai.sentinel.core.DojoContact
+import com.samourai.sentinel.core.DojoLastErrorFormat
+import com.samourai.sentinel.core.DojoReachability
 import com.samourai.sentinel.core.DojoReportedVersion
+import com.samourai.sentinel.helpers.JsonSource
+import com.samourai.sentinel.helpers.SafeJson
 import com.samourai.sentinel.ui.utils.PrefsUtil
 import com.samourai.sentinel.ui.views.GenericBottomSheet
 import com.samourai.sentinel.ui.views.keepScreenshotsBlocked
@@ -58,6 +63,18 @@ class DojoCredentialsBottomSheet : GenericBottomSheet() {
 
     private val dojoUtility: DojoUtility by inject(DojoUtility::class.java)
     private val prefsUtil: PrefsUtil by inject(PrefsUtil::class.java)
+
+    /**
+     * #782. Re-reads [DojoReachability.lastError] when contact changes,
+     * including a success that clears it. The posted runnable drops
+     * the update once the view is gone.
+     */
+    private val lastErrorListener: (DojoContact) -> Unit = {
+        view?.post {
+            val shown = view ?: return@post
+            renderLastError(shown)
+        }
+    }
 
     override fun getTheme(): Int = R.style.AppTheme_BottomSheet_Theme
 
@@ -128,6 +145,33 @@ class DojoCredentialsBottomSheet : GenericBottomSheet() {
                 copyToClipboard("Dojo API key", key)
             }
         }
+
+        view.findViewById<MaterialButton>(R.id.dojoCopyLastErrorButton).setOnClickListener {
+            // The redacted line only. Not the exception, and not the payload.
+            val line = DojoLastErrorFormat.line(DojoReachability.lastError) ?: return@setOnClickListener
+            copyToClipboard(getString(R.string.dojo_last_error_label), line)
+        }
+        renderLastError(view)
+        DojoReachability.subscribe(lastErrorListener)
+    }
+
+    override fun onDestroyView() {
+        DojoReachability.unsubscribe(lastErrorListener)
+        super.onDestroyView()
+    }
+
+    /** "None" once the next contact succeeds. Copy stays hidden then. */
+    private fun renderLastError(view: View) {
+        val value = view.findViewById<TextView>(R.id.dojoLastErrorValue)
+        val copy = view.findViewById<View>(R.id.dojoCopyLastErrorButton)
+        val line = DojoLastErrorFormat.line(DojoReachability.lastError)
+        if (line == null) {
+            value.text = getString(R.string.dojo_last_error_none)
+            copy.visibility = View.GONE
+        } else {
+            value.text = line
+            copy.visibility = View.VISIBLE
+        }
     }
 
     /**
@@ -163,7 +207,9 @@ class DojoCredentialsBottomSheet : GenericBottomSheet() {
         if (this.isNullOrBlank()) "—" else this
 
     private fun prettyPrint(raw: String): String = try {
-        JSONObject(raw).toString(2)
+        // #555: the stored pairing is untrusted; SafeJson caps depth
+        // and value count before org.json runs.
+        SafeJson.parseObject(raw, JsonSource.LOCAL).toString(2)
     } catch (e: Exception) {
         Timber.e(e, "Could not pretty-print Dojo payload")
         raw

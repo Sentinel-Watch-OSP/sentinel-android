@@ -1,0 +1,22 @@
+# Dismiss Android's "Copied to clipboard" overlay if it is on screen.
+# Max approved this for RCV-08 (the overlay was covering the address check).
+appId: ${APP_ID}
+---
+- runFlow:
+    when:
+      visible: { text: "(?i).*copied to clipboard.*" }
+    commands:
+      - tapOn:
+          text: "(?i).*copied to clipboard.*"
+          label: "Dismiss Copied to clipboard overlay"
+      - waitForAnimationToEnd: { timeout: 3000 }
+- runFlow:
+    when:
+      visible: { text: "(?i).*copied to clipboard.*" }
+    commands:
+      - waitForAnimationToEnd: { timeout: 5000 }
+- extendedWaitUntil:
+    notVisible: { text: "(?i).*copied to clipboard.*" }
+    timeout: 10000
+    optional: true
+    label: "Clipboard overlay gone"

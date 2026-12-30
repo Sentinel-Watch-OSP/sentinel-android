@@ -1,0 +1,24 @@
+# After the Choose collection sheet is open, swipe inside the list
+# (the lower half of the screen, not the sheet title) until
+# Create new collection is visible. The button is not in the
+# accessibility tree while it is off-screen, so scrollUntilVisible
+# cannot find it. A normal user swipes the list to reach it.
+appId: ${APP_ID}
+---
+- runFlow: wait_choose_collection.yaml
+- repeat:
+    while:
+      notVisible:
+        id: "createNewCollection"
+    times: 6
+    commands:
+      - swipe:
+          start: "50%, 85%"
+          end: "50%, 60%"
+          duration: 500
+      - waitForAnimationToEnd:
+          timeout: 1000
+- extendedWaitUntil:
+    visible:
+      id: "createNewCollection"
+    timeout: 10000

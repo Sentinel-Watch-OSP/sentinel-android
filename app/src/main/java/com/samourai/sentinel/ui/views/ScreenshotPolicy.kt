@@ -16,6 +16,13 @@ internal fun Window.applyScreenshotPolicy(displaySecure: Boolean) {
     }
 }
 
+/**
+ * What a Sentinel window applies: Disable Screenshots, or Hide as Tasks,
+ * which keeps every Sentinel screen out of the Recents thumbnails.
+ */
+internal fun screenshotsBlocked(displaySecure: Boolean?, hideAsTasks: Boolean?): Boolean =
+    displaySecure == true || hideAsTasks == true
+
 internal fun Window.isScreenshotBlocked(): Boolean =
     attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
 

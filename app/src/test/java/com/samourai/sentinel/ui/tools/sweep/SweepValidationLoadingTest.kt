@@ -15,6 +15,7 @@ import com.google.android.material.textfield.TextInputLayout
 import com.samourai.sentinel.R
 import com.samourai.sentinel.core.SentinelState
 import com.samourai.sentinel.data.repository.CollectionRepository
+import com.samourai.sentinel.test.LiveActivities
 import com.samourai.sentinel.ui.utils.PrefsUtil
 import com.samourai.wallet.util.PrivKeyReader
 import org.bitcoinj.params.MainNetParams
@@ -50,6 +51,8 @@ import kotlin.math.roundToInt
 @Config(sdk = [34], application = Application::class, qualifiers = "w411dp-h800dp-mdpi")
 class SweepValidationLoadingTest {
 
+    private val activities = LiveActivities()
+
     @Before
     fun setUp() {
         ensureKoin()
@@ -57,9 +60,13 @@ class SweepValidationLoadingTest {
 
     @After
     fun drainMainThread() {
-        // validate() and SentinelState both post main-thread work. Finish it
-        // before Koin is torn down.
-        shadowOf(android.os.Looper.getMainLooper()).idle()
+        try {
+            activities.closeAll()
+        } finally {
+            // validate() and SentinelState both post main-thread work. Finish it
+            // before Koin is torn down.
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
     }
 
     @Test
@@ -133,7 +140,7 @@ class SweepValidationLoadingTest {
     }
 
     private fun showKeyEntry(): Pair<SweepPrivKeyFragment, SweepKeyEntryFragment> {
-        val activity = Robolectric.buildActivity(SweepLoadingHostActivity::class.java).setup().get()
+        val activity = activities.track(Robolectric.buildActivity(SweepLoadingHostActivity::class.java)).setup().get()
         val sheet = SweepPrivKeyFragment()
         activity.supportFragmentManager.beginTransaction()
             .add(android.R.id.content, sheet, "sweep")

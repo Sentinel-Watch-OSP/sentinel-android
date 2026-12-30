@@ -1,0 +1,87 @@
+name: Sentinel release tool
+
+# Runs the offline Python tests of tools/sentinel-release when the tool, its
+# schema, the shared release-signing vectors, the signer list or this
+# workflow change.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+    paths:
+      - "tools/sentinel-release/**"
+      - "test-vectors/release-signing/**"
+      - "docs/release-signers.md"
+      - ".github/workflows/sentinel-release-tool.yml"
+  pull_request:
+    paths:
+      - "tools/sentinel-release/**"
+      - "test-vectors/release-signing/**"
+      - "docs/release-signers.md"
+      - ".github/workflows/sentinel-release-tool.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sentinel-release-tool-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test the release tool
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up JDK 21
+        # v6.3.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: zulu
+          java-version: "21.0.13+1.2"
+
+      - name: Set up Android SDK
+        # v4.0.4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android build-tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "build-tools;34.0.0"
+          echo "$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_PATH"
+
+      - name: Check the signing tools are available
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The APK signature tests skip without these, so a missing tool
+          # must fail the job rather than quietly skip the negative cases.
+          command -v keytool
+          command -v apksigner
+          apksigner --version
+
+      - name: Run the release tool tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/sentinel-release-tests.log"
+          if ! python3 -m unittest discover -s tools/sentinel-release/tests -v 2>&1 | tee "$log"; then
+            echo "::error::Release tool tests failed."
+            exit 1
+          fi
+          # The only expected skip is the optional cross-check against a real
+          # APK, which needs SENTINEL_RELEASE_REAL_APK.
+          if grep '^test' "$log" | grep '\.\.\. skipped' | grep -v 'SENTINEL_RELEASE_REAL_APK'; then
+            echo "::error::A release tool test was skipped."
+            exit 1
+          fi

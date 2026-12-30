@@ -9,13 +9,13 @@ import com.samourai.sentinel.R
 import timber.log.Timber
 
 /**
- * Where the Dojo row's status line sits. At rest it is right under the
- * "Dojo Full Node" title, beside Details and Disable, the way the Tor row
- * reads. #488: the burst's progress and residue labels are long, so they
- * move below the buttons and get the whole column. Stacking the status
- * under the buttons at all times put a blank line between the title and
- * the status, because the title row is as tall as the two-line
- * "Change / Disable" button.
+ * Where the Dojo row's status line sits. It stays right under the
+ * "Dojo Full Node" title, beside Details and Disable, the way the Tor
+ * row reads. #720 shortened the burst's progress and residue so they
+ * fit in that title column; wide placement would drop the status under
+ * the two-line "Change / Disable" button and leave a blank gap under
+ * the title. placeStatus(wide = true) remains for the layout helper
+ * itself, but the Network screen no longer uses it for burst labels.
  */
 internal object DojoRowLayout {
 
@@ -33,14 +33,23 @@ internal object DojoRowLayout {
             Handler(Looper.getMainLooper()).post { placeStatus(row, wide, strict) }
             return
         }
-        val status = row.findViewById<View>(R.id.network_dojo_status) ?: return
         val target = row.findViewById<ViewGroup>(
             if (wide) R.id.network_dojo_column else R.id.network_dojo_title_block
         ) ?: return
-        if (status.parent === target) return
-        (status.parent as? ViewGroup)?.removeView(status)
-        // Both parents are vertical LinearLayouts, so the status keeps its
-        // own LayoutParams (match_parent width, 4dp end margin).
-        target.addView(status)
+        // Status and "Tap to retry" travel together so the retry
+        // line stays under the status in both placements.
+        val moving = listOf(
+            row.findViewById<View>(R.id.network_dojo_status),
+            row.findViewById<View>(R.id.network_dojo_detail),
+        )
+        if (moving[0] == null) return
+        if (moving.all { it == null || it.parent === target }) return
+        moving.forEach { view ->
+            if (view == null) return@forEach
+            (view.parent as? ViewGroup)?.removeView(view)
+            // Both parents are vertical LinearLayouts, so each view keeps
+            // its own LayoutParams.
+            target.addView(view)
+        }
     }
 }

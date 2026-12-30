@@ -45,13 +45,48 @@ guard() {
 # Console logs stay under runs/ (gitignored, chmod 700) instead of /tmp.
 LOGDIR="$SUITE/runs/console"; ( umask 077; mkdir -p "$LOGDIR" ); chmod 700 "$LOGDIR"
 mkdir -p "$SUITE/runs"; LIST="$SUITE/runs/$LABEL-batches.txt"; : > "$LIST"; i=0; n=1
+# PIN-18 must run alone and last, in its own batch. A midway failure leaves
+# the app PIN-less or on a throwaway PIN, and later flows would then hang on
+# the PIN pad or the Home fab wait. The generator puts it after ZZ-RESTORE.
+# PIN-18 and PIN-MATRIX need a PIN typed on the stacked confirm pad, which
+# Maestro taps cannot reach (they hit the pad underneath). By default they run
+# through tools/pin_split_runner.py instead: Maestro drives the screens and
+# asserts, the helper's /pin/enter types on the visible top-most pad. Needs the
+# helper healthy on HELPER_PORT. Set PIN_SPLIT=0 to run the plain Maestro flows.
+split_pin() {
+  local id=$1 which tag
+  case $id in PIN-18) which=pin-18;; PIN-MATRIX) which=matrix;; *) return 1;; esac
+  [ "${PIN_SPLIT:-1}" = 1 ] || return 1
+  if ! curl -fs "http://127.0.0.1:${HELPER_PORT:-8977}/health" >/dev/null 2>&1; then
+    echo "WARN: helper not healthy on :${HELPER_PORT:-8977}; running $id as a plain Maestro flow"; return 1; fi
+  tag=$(printf "%s-b%02d" "$LABEL" $n)
+  guard "$tag" || { echo "Stopping before $id. Fix the app state, then resume with -s $id."; exit 3; }
+  ANDROID_SERIAL=$DEV HELPER_PORT=${HELPER_PORT:-8977} python3 "$SUITE/tools/pin_split_runner.py" "$which" > "$LOGDIR/$tag.log" 2>&1
+  if [ $? -eq 0 ]; then echo "[Passed] $id (split runner)"; else echo "[Failed] $id (split runner, see $LOGDIR/$tag.log)"; fi
+  echo "$LOGDIR/$tag.log" >> "$LIST"
+  n=$((n+1)); return 0
+}
 while [ $i -lt ${#IDS[@]} ]; do
-  files=(); for id in "${IDS[@]:i:B}"; do files+=("$SUITE/flows/$id.yaml"); done
+  if split_pin "${IDS[$i]}"; then i=$((i+1)); continue; fi
+  if [ "${IDS[$i]}" = "PIN-18" ]; then
+    chunk=("PIN-18")
+    i=$((i+1))
+  else
+    chunk=()
+    c=0
+    while [ $c -lt $B ] && [ $i -lt ${#IDS[@]} ]; do
+      [ "${IDS[$i]}" = "PIN-18" ] && break
+      [ "${PIN_SPLIT:-1}" = 1 ] && [ "${IDS[$i]}" = "PIN-MATRIX" ] && break
+      chunk+=("${IDS[$i]}")
+      i=$((i+1)); c=$((c+1))
+    done
+  fi
+  files=(); for id in "${chunk[@]}"; do files+=("$SUITE/flows/$id.yaml"); done
   tag=$(printf "%s-b%02d" "$LABEL" $n)
   guard "$tag" || { echo "Stopping: next batch would start at ${IDS[$i]}. Fix the app state (run flows/ZZ-RESTORE.yaml), then resume with -s ${IDS[$i]}."; exit 3; }
   "$SUITE/run.sh" "${PASS[@]}" -n "$tag" "${files[@]}" > "$LOGDIR/$tag.log" 2>&1
   ls -td "$SUITE"/runs/*-"$tag" | head -1 >> "$LIST"
   grep "^\[" "$LOGDIR/$tag.log"
-  i=$((i+B)); n=$((n+1))
+  n=$((n+1))
 done
 echo "ALL BATCHES DONE"

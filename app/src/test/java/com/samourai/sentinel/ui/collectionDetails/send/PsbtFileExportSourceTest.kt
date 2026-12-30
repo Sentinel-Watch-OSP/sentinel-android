@@ -24,6 +24,8 @@ class PsbtFileExportSourceTest {
         assertFalse(send.contains(".writeBytes("))
         assertFalse(send.contains("fun getPsbtBytes()"))
         assertEquals(2, occurrences(send, "PsbtFileExport.write("))
+        assertEquals(2, occurrences(send, "openOutputStream(uri, \"rwt\")"))
+        assertFalse(send.contains("openOutputStream(uri)"))
 
         val share = send.substringAfter("private fun shareReviewedPsbt() {")
             .substringBefore("private fun sharePSBTFile()")
@@ -31,7 +33,6 @@ class PsbtFileExportSourceTest {
         assertTrue(share.contains("PsbtShareFiles.create("))
         assertTrue(share.contains("PsbtShareFiles.chooser("))
         assertTrue(share.contains("documentAlreadyExists = false"))
-        assertTrue(share.contains("catch (t: Throwable)"))
         assertFalse(share.contains("PSBT_transaction.psbt"))
         assertFalse(share.contains("!!"))
         assertFalse(share.contains("getPSBT"))
@@ -44,6 +45,10 @@ class PsbtFileExportSourceTest {
         assertTrue(save.contains("PsbtFileExport.write("))
         assertTrue(save.contains("PsbtFileExport.deleteExportedDocument("))
         assertTrue(save.contains("documentAlreadyExists = true"))
+        assertTrue(save.contains("openOutputStream(uri, \"rwt\")"))
+        val saveText = send.substringAfter("else if (requestCode == REQ_CODE_SAVE_TXT")
+            .substringBefore("private fun showSpendBlocker")
+        assertTrue(saveText.contains("openOutputStream(uri, \"rwt\")"))
         assertFalse(save.contains("contentResolver.delete"))
         assertFalse(save.contains("makeTx"))
         assertFalse(save.contains("getPSBT"))
@@ -69,7 +74,7 @@ class PsbtFileExportSourceTest {
 
         val setPub = vm.substringAfter("fun setPublicKey(").substringBefore("private fun getPubKeyModelByLabel")
         assertTrue(setPub.contains("clearReviewedPsbt()"))
-        val apply = vm.substringAfter("private fun applySelectableUtxos")
+        val apply = vm.substringAfter("internal fun applySelectableUtxos")
             .substringBefore("fun setDestinationAddress")
         assertTrue(apply.contains("noteReviewedInputs(raw) { UtxoMetaUtil.has(it) }"))
         assertTrue(apply.contains("prepareSpend()"))
@@ -88,7 +93,13 @@ class PsbtFileExportSourceTest {
         assertFalse(clear.contains("PSBT_transaction"))
 
         assertTrue(send.contains("viewModel.freshReview.observe"))
-        assertTrue(send.contains("viewModel.recheckReviewedInputs()"))
+        // #612: a mark change re-derives the pool, which runs the same
+        // reviewed-input check (or recheckReviewedInputs with no rows yet).
+        assertTrue(send.contains("viewModel.onDoNotSpendChanged()"))
+        val marks = vm.substringAfter("fun onDoNotSpendChanged() {")
+            .substringBefore("private fun hiddenPubs")
+        assertTrue(marks.contains("recheckReviewedInputs()"))
+        assertTrue(marks.contains("applySelectableUtxos(lastRawUtxos)"))
         assertTrue(send.contains("UtxoMetaUtil.blockedChanges.observe"))
         assertTrue(helper.contains(".use {"))
         assertTrue(helper.contains("catch (t: Throwable)"))

@@ -6,7 +6,7 @@ tags:
 - network
 - tor
 properties:
-  plan: 'TOR-01: Network screen: Tor and Dojo enabled (Tor on at launch)'
+  plan: 'TOR-01: Network screen: Tor Enabled and Dojo Connected (Tor on at launch)'
   expect: pass
 ---
 - runFlow: ../subflows/home.yaml
@@ -15,7 +15,12 @@ properties:
 - extendedWaitUntil:
     visible: { id: "network_tor_status", text: "Enabled" }
     timeout: 240000
-- assertVisible: { id: "network_dojo_status", text: "Enabled" }
+# PR #543 (261d0b34): a reachable Dojo shows "Connected", not "Enabled".
+# Master #707/#714: before the first result it shows a quiet "Not checked yet"; once Connected
+# it stays green through a 60 s re-check grace (no "Paired, checking…" cue any more).
+- extendedWaitUntil:
+    visible: { id: "network_dojo_status", text: "Connected" }
+    timeout: 120000
 - assertVisible: { id: "network_bitcoin_status", text: "Testnet.*" }
 - runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: TOR-01-network, optional: true } } ] }
 - back

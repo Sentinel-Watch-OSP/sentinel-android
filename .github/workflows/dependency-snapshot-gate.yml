@@ -1,0 +1,124 @@
+name: Dependency snapshot gate
+
+# #557: fails closed. This check goes red while the snapshot pipeline
+# for the PR head SHA is red, missing, or skipped. It only blocks a
+# merge once it is added as a required status check in the repository
+# ruleset (post-merge setting), and a PR can edit this file, so it is
+# hygiene, not a security boundary. The previous gate
+# queried GET /dependency-graph/snapshots, which is not a supported
+# API and 404s. The 404 JSON body plus a fallback "0" was not a
+# number, so the numeric test did not fail and the job passed in ~2s,
+# before generate even finished, and with no snapshot present.
+#
+# Snapshots are not submitted to the dependency graph until after a
+# default-branch push (submit-dependency-snapshot.yml). This gate
+# instead waits for the "Dependency snapshot" workflow run for the
+# same head SHA and requires that run to succeed and upload a
+# snapshot artifact.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - master
+  schedule:
+    - cron: "0 5 * * 1"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: dependency-snapshot-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Gate - dependency snapshot for the head SHA exists
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+
+    steps:
+      - name: Check for a dependency snapshot artifact for the head SHA
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          head_sha="${{ github.event.pull_request.head.sha || github.sha }}"
+          if [ -n "${{ github.event.pull_request.head.sha }}" ]; then
+            head_sha="${{ github.event.pull_request.head.sha }}"
+          fi
+
+          echo "Head SHA: ${head_sha}"
+
+          workflow_file="dependency-snapshot.yml"
+          deadline=$((SECONDS + 480))
+          sleep_for=15
+          run_id=""
+          status=""
+          conclusion=""
+
+          while (( SECONDS < deadline )); do
+            payload="$(
+              gh api \
+                -H "Accept: application/vnd.github+json" \
+                "/repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow_file}/runs?head_sha=${head_sha}&per_page=10"
+            )"
+
+            run_id="$(printf '%s' "${payload}" | jq -r '.workflow_runs[0].id // empty')"
+            status="$(printf '%s' "${payload}" | jq -r '.workflow_runs[0].status // empty')"
+            conclusion="$(printf '%s' "${payload}" | jq -r '.workflow_runs[0].conclusion // empty')"
+
+            if [ -z "${run_id}" ]; then
+              echo "No Dependency snapshot run for ${head_sha} yet; waiting..."
+              sleep "${sleep_for}"
+              continue
+            fi
+
+            echo "Found run ${run_id} status=${status} conclusion=${conclusion}"
+
+            if [ "${status}" = "completed" ]; then
+              break
+            fi
+
+            echo "Generate run still ${status}; waiting..."
+            sleep "${sleep_for}"
+          done
+
+          if [ -z "${run_id}" ] || [ "${status}" != "completed" ]; then
+            echo "::error::No completed Dependency snapshot run for head SHA ${head_sha} within the wait window."
+            exit 1
+          fi
+
+          if [ "${conclusion}" != "success" ]; then
+            echo "::error::Dependency snapshot run ${run_id} for ${head_sha} concluded ${conclusion}."
+            exit 1
+          fi
+
+          artifacts_json="$(
+            gh api \
+              -H "Accept: application/vnd.github+json" \
+              "/repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/artifacts"
+          )"
+
+          artifact_count="$(printf '%s' "${artifacts_json}" | jq -r '.total_count // empty')"
+          artifact_names="$(printf '%s' "${artifacts_json}" | jq -r '.artifacts[].name')"
+
+          if ! [[ "${artifact_count}" =~ ^[0-9]+$ ]]; then
+            echo "::error::Unexpected artifact listing for run ${run_id}."
+            printf '%s\n' "${artifacts_json}"
+            exit 1
+          fi
+
+          if [ "${artifact_count}" -lt 1 ]; then
+            echo "::error::Dependency snapshot run ${run_id} for ${head_sha} succeeded but uploaded no artifacts."
+            exit 1
+          fi
+
+          echo "Snapshot artifact(s) on run ${run_id} for ${head_sha}:"
+          printf '%s\n' "${artifact_names}"

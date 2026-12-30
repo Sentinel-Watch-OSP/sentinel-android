@@ -1,5 +1,6 @@
 package com.samourai.sentinel.ui.fragments
 
+import com.samourai.sentinel.ui.isHostSessionLocked
 import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
@@ -41,16 +42,28 @@ import com.samourai.sentinel.ui.views.GenericBottomSheet
 import com.samourai.sentinel.ui.views.alertWithInput
 import com.samourai.sentinel.util.ExportImportUtil
 import com.samourai.sentinel.util.FormatsUtil
+import com.samourai.sentinel.util.DescriptorAccount
+import com.samourai.sentinel.util.DescriptorImport
+import com.samourai.sentinel.util.DescriptorImportParser
 import com.samourai.sentinel.util.ImportLimits
+import com.samourai.sentinel.util.descriptorConfirmMessage
+import com.samourai.sentinel.util.descriptorKeyLabel
 import com.samourai.wallet.util.PrivKeyReader
 import com.samourai.wallet.util.XPUB
 import com.sparrowwallet.hummingbird.URDecoder
 import com.sparrowwallet.hummingbird.registry.CryptoAccount
+import com.sparrowwallet.hummingbird.registry.CryptoCoinInfo
+import com.sparrowwallet.hummingbird.registry.CryptoKeypath
+import com.sparrowwallet.hummingbird.registry.CryptoOutput
+import com.sparrowwallet.hummingbird.registry.ScriptExpression
 import com.sparrowwallet.hummingbird.registry.pathcomponent.IndexPathComponent
 import com.sparrowwallet.hummingbird.registry.RegistryType
 import android.os.SystemClock
 import org.bitcoinj.crypto.ChildNumber
 import org.bouncycastle.util.encoders.Hex
+import com.samourai.sentinel.helpers.JsonSource
+import com.samourai.sentinel.helpers.SafeJson
+import org.json.JSONException
 import org.json.JSONObject
 import org.koin.java.KoinJavaComponent
 import java.nio.ByteBuffer
@@ -110,12 +123,10 @@ class AddNewPubKeyBottomSheet : GenericBottomSheet {
         setUpViewPager()
 
         liveScan().setOnScanListener {
-            // #232: same order, new contract - validate() decides whether
-            // the decode was consumed; the raw scan lands in pubKeyString
-            // either way (pre-existing overwrite: validateXPUB re-reads it).
-            val handled = validate(it)
-            pubKeyString = it
-            handled
+            // #232: validate() decides whether the decode was consumed.
+            // validate() keeps only a trimmed, recognized public key in
+            // pubKeyString; the raw scan (a descriptor payload, say) is not kept.
+            validate(it)
         }
 
         liveScan().setOnMultiKeyScanListener { account ->
@@ -124,6 +135,12 @@ class AddNewPubKeyBottomSheet : GenericBottomSheet {
             // land as one labeled collection with every skip named:
             // no silent drops on the scan door.
             importURAccount(account)
+        }
+
+        liveScan().setOnDescriptorScanListener { result ->
+            // #617: Sparrow's Show QR (ur:crypto-output) lands on the same
+            // confirm screen as a pasted descriptor.
+            showDescriptorImport(result)
         }
 
         liveType().setOnSelectListener {
@@ -164,7 +181,6 @@ class AddNewPubKeyBottomSheet : GenericBottomSheet {
 
         if (pubKey.isNotEmpty()) {
             validate(pubKey)
-            pubKeyString = pubKey
         }
     }
 
@@ -178,6 +194,33 @@ class AddNewPubKeyBottomSheet : GenericBottomSheet {
      * WalletPairingFragment, ImportBackUpActivity).
      */
     private fun importURAccount(account: URAccountDecode) {
+        account.refusal?.let { refusal ->
+            when (refusal) {
+                URAccountRefusal.WRONG_NETWORK -> {
+                    val message = if (SentinelState.isTestNet())
+                        "Can't track Mainnet public keys in Testnet"
+                    else
+                        "Can't track Testnet public keys in Mainnet"
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                }
+                URAccountRefusal.UNSUPPORTED_NETWORK, URAccountRefusal.PRIVATE_KEY -> {
+                    if (isAdded && context != null) {
+                        MaterialAlertDialogBuilder(requireContext())
+                            .setTitle("Can't import this account")
+                            .setMessage(
+                                if (refusal == URAccountRefusal.PRIVATE_KEY) R.string.descriptor_refused_private_key
+                                else R.string.ur_account_unsupported_network
+                            )
+                            .setPositiveButton("Ok") { d, _ -> d.dismiss() }
+                            .setOnDismissListener { liveScan().resumeScan() }
+                            .show()
+                        return
+                    }
+                }
+            }
+            this.dismiss()
+            return
+        }
         if (SentinelState.isNetworkEstablished()) {
             val offending = account.keys.firstOrNull {
                 (SentinelState.isTestNet() && !isPublicKeyTesnet(it.xpub)) ||
@@ -212,9 +255,7 @@ class AddNewPubKeyBottomSheet : GenericBottomSheet {
         if (account.keys.isNotEmpty()) {
             dialog.setPositiveButton("Import") { d, _ ->
                 d.dismiss()
-                val collection = PubKeyCollection()
-                collection.collectionLabel = "UR Import"
-                collection.pubs = ArrayList(account.keys.map { key ->
+                importAsCollection("UR Import", account.keys.map { key ->
                     PubKeyModel(
                         pubKey = key.xpub,
                         label = key.label,
@@ -222,29 +263,120 @@ class AddNewPubKeyBottomSheet : GenericBottomSheet {
                         fingerPrint = liveScan().getFingerprint()
                     )
                 })
-                lifecycleScope.launch(Dispatchers.Main) {
-                    try {
-                        ExportImportUtil().startImportCollections(
-                            arrayListOf(collection),
-                            false
-                        )
-                        Toast.makeText(
-                            context,
-                            "Imported ${account.keys.size} keys",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        this@AddNewPubKeyBottomSheet.dismiss()
-                    } catch (e: Exception) {
-                        Toast.makeText(
-                            context,
-                            "Import failed: ${e.message}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
             }
         }
         dialog.show()
+    }
+
+    /**
+     * #254: a confirmed multi-key payload becomes one collection, merged
+     * like the backup door's arms. Nothing is posted to the Dojo here:
+     * it first sees these keys when the next sync asks for the stored
+     * collections.
+     */
+    private fun importAsCollection(label: String, keys: List<PubKeyModel>) {
+        val collection = PubKeyCollection()
+        collection.collectionLabel = label
+        collection.pubs = ArrayList(keys)
+        lifecycleScope.launch(Dispatchers.Main) {
+            val failure = importCollectionsGuarded {
+                ExportImportUtil().startImportCollections(arrayListOf(collection), false)
+            }
+            // The sheet may be gone by the time the import lands.
+            val ctx = context
+            if (!isAdded || ctx == null || view == null) return@launch
+            if (failure == null) {
+                Toast.makeText(ctx, ctx.getString(R.string.descriptor_imported_keys, keys.size), Toast.LENGTH_LONG).show()
+                this@AddNewPubKeyBottomSheet.dismiss()
+            } else {
+                Toast.makeText(ctx, R.string.descriptor_import_failed, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /**
+     * #617: a descriptor payload, pasted, scanned as text or scanned as
+     * Sparrow's ur:crypto-output. Refusals and empty payloads explain
+     * themselves; anything importable is shown first (type, fingerprint,
+     * path, first receive address, notes, skips) and goes nowhere until
+     * the user confirms. One account then takes the usual route to the
+     * edit screen, where it is registered with the Dojo only on Save
+     * (the confirm-first gate). Several become one collection, like a
+     * multi-key UR.
+     */
+    private fun showDescriptorImport(result: DescriptorImport) {
+        if (!isAdded || context == null) return
+        when (result) {
+            is DescriptorImport.Refused -> {
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle("Can't import this descriptor")
+                    .setMessage(result.reason.text)
+                    .setPositiveButton("Ok") { d, _ -> d.dismiss() }
+                    .setOnDismissListener { liveScan().resumeScan() }
+                    .show()
+            }
+            is DescriptorImport.Parsed -> {
+                // Checked whether or not the wallet's network is established
+                // yet: the payload was parsed against the app's network.
+                if (DescriptorImportParser.wrongNetwork(result, SentinelState.isTestNet())) {
+                    val message = if (SentinelState.isTestNet())
+                        "Can't track Mainnet public keys in Testnet"
+                    else
+                        "Can't track Testnet public keys in Mainnet"
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    this.dismiss()
+                    return
+                }
+                val dialog = MaterialAlertDialogBuilder(requireContext())
+                    .setMessage(descriptorConfirmMessage(requireContext(), result))
+                if (result.accounts.isEmpty()) {
+                    dialog.setTitle("Nothing to import")
+                        .setPositiveButton("Ok") { d, _ -> d.dismiss() }
+                        .setOnDismissListener { liveScan().resumeScan() }
+                        .show()
+                    return
+                }
+                var confirmed = false
+                dialog.setTitle("Import descriptor")
+                    .setNegativeButton("Cancel") { d, _ -> d.dismiss() }
+                    .setPositiveButton(if (result.accounts.size == 1) "Continue" else "Import") { d, _ ->
+                        confirmed = true
+                        d.dismiss()
+                        if (result.accounts.size == 1) {
+                            deliverDescriptorAccount(result.accounts.single())
+                        } else {
+                            importAsCollection("Descriptor import", result.accounts.map { account ->
+                                PubKeyModel(
+                                    pubKey = account.pubKey,
+                                    label = descriptorKeyLabel(account),
+                                    type = account.type,
+                                    fingerPrint = account.fingerprint
+                                )
+                            })
+                        }
+                    }
+                    .setOnDismissListener { if (!confirmed) liveScan().resumeScan() }
+                    .show()
+            }
+        }
+    }
+
+    /**
+     * #617: one confirmed account, typed by its script - no BIP44/49/84
+     * picker. The origin fingerprint rides on the key, so View Master
+     * Fingerprint shows it; without an origin the field stays empty.
+     */
+    private fun deliverDescriptorAccount(account: DescriptorAccount) {
+        pubKeyModel = PubKeyModel(
+            pubKey = account.pubKey,
+            balance = 0,
+            account_index = 0,
+            change_index = 1,
+            label = "Untitled",
+            type = account.type,
+            fingerPrint = account.fingerprint
+        )
+        deliverPubKey()
     }
 
     private fun validateXPUB(addressTypes: AddressTypes) {
@@ -271,7 +403,16 @@ class AddNewPubKeyBottomSheet : GenericBottomSheet {
         } else {
             PubKeyModel(pubKey = pubKeyString, balance = 0, account_index = 0, change_index = 1, label = "Untitled", type = AddressTypes.BIP44, fingerPrint = liveScan().getFingerprint())
         }
+        deliverPubKey()
+    }
 
+    /**
+     * Hands [pubKeyModel] on: to the edit screen that opened this sheet,
+     * to the preselected collection's edit screen, or to the collection
+     * picker. Every route ends on the edit screen, which registers the
+     * key with the Dojo only once the collection is saved.
+     */
+    private fun deliverPubKey() {
         if (newPubKeyListener != null) {
             this.newPubKeyListener?.let { it(pubKeyModel) }
             this.dismiss()
@@ -294,9 +435,17 @@ class AddNewPubKeyBottomSheet : GenericBottomSheet {
     }
 
     private fun validate(code: String): Boolean {
+        pubKeyString = ""
         if (ImportLimits.exceedsSensitivePaste(code)) {
             Toast.makeText(context, "Invalid public key or payload", Toast.LENGTH_LONG).show()
             return false
+        }
+        // #617: descriptors first. A descriptor's key would otherwise be
+        // read by the arms below (a WIF inside one must never reach Sweep),
+        // and extractPublicKey() would cut a payload at its first '?'.
+        DescriptorImportParser.parse(code.trim(), SentinelState.isTestNet())?.let { result ->
+            showDescriptorImport(result)
+            return true
         }
         // #297: trim once, before anything reads the input. A key pasted from
         // a message or a text file carries leading or trailing whitespace, and
@@ -345,9 +494,10 @@ class AddNewPubKeyBottomSheet : GenericBottomSheet {
                 }
             }
             FormatsUtil.isValidXpub(payload) -> {
+                // Only the trimmed key is kept for the type picker.
+                pubKeyString = payload
                 //show option to choose xpub type
                 if (type == AddressTypes.BIP84 || type == AddressTypes.BIP49) {
-                    pubKeyString = payload
                     validateXPUB(type)
                 }
                 else {
@@ -426,10 +576,16 @@ class AddNewPubKeyBottomSheet : GenericBottomSheet {
     companion object {
         private const val ARG_PUBKEY = "add_new_pubkey_arg_pubkey"
 
-        internal fun isDojoPairingPayload(payload: String): Boolean = runCatching {
-            val json = JSONObject(payload.trim())
-            json.has("external") && json.has("payload")
-        }.getOrDefault(false)
+        internal fun isDojoPairingPayload(payload: String): Boolean = try {
+            // #555: scanned/imported text is untrusted; SafeJson caps
+            // depth and value count before org.json runs. Only a parse
+            // failure means "not a pairing"; an Error or a coroutine
+            // cancellation is not swallowed.
+            SafeJson.parseObject(payload.trim(), JsonSource.LOCAL)
+                .let { it.has("external") && it.has("payload") }
+        } catch (_: JSONException) {
+            false
+        }
     }
 }
 
@@ -451,7 +607,11 @@ internal data class URAccountKey(
  */
 internal data class URAccountDecode(
     val keys: List<URAccountKey>,
-    val skipped: List<String>
+    val skipped: List<String>,
+    /** #617: a ur:crypto-output, which goes to the descriptor confirm screen instead. */
+    val descriptor: DescriptorImport? = null,
+    /** A UR crypto-account refused as a whole, importing nothing. */
+    val refusal: URAccountRefusal? = null
 )
 
 /**
@@ -476,6 +636,138 @@ internal fun urAccountType(purpose: String?): AddressTypes? = when (purpose) {
     "44" -> AddressTypes.BIP44
     "49" -> AddressTypes.BIP49
     "84" -> AddressTypes.BIP84
+    else -> null
+}
+
+/**
+ * #254: the keys of a UR crypto-account, one per output descriptor the
+ * account carries. Purposes other than 44, 49 and 84 are named skips.
+ */
+internal fun cryptoAccountKeys(cryptoAccount: CryptoAccount, testnet: Boolean): URAccountDecode {
+    val keys = ArrayList<URAccountKey>()
+    val skipped = ArrayList<String>()
+    for (outputDescriptor in cryptoAccount.outputDescriptors) {
+        val cryptoHDKey = outputDescriptor.hdKey
+        // A private key is flagged, and its key data starts with a zero
+        // byte (BCR-2020-007). Either one refuses the whole account.
+        if (cryptoHDKey == null) {
+            skipped.add(UR_SKIP_MALFORMED_KEY)
+            continue
+        }
+        if (cryptoHDKey.isPrivateKey || cryptoHDKey.key?.firstOrNull() == 0.toByte()) {
+            return URAccountDecode(emptyList(), emptyList(), refusal = URAccountRefusal.PRIVATE_KEY)
+        }
+        // The key's declared network, before it is rebuilt with this
+        // app's version bytes. A missing use info means mainnet
+        // (BCR-2020-007). One key for the other network refuses the account.
+        val declared = cryptoHDKey.useInfo?.network ?: CryptoCoinInfo.Network.MAINNET
+        val declaredTestnet = when (declared) {
+            CryptoCoinInfo.Network.TESTNET -> true
+            CryptoCoinInfo.Network.MAINNET -> false
+            else -> return URAccountDecode(emptyList(), emptyList(), refusal = URAccountRefusal.UNSUPPORTED_NETWORK)
+        }
+        if (declaredTestnet != testnet) {
+            return URAccountDecode(emptyList(), emptyList(), refusal = URAccountRefusal.WRONG_NETWORK)
+        }
+        if (cryptoHDKey.key?.size != 33 || cryptoHDKey.chainCode?.size != 32 ||
+            !DescriptorImportParser.isPublicKeyPoint(cryptoHDKey.key)
+        ) {
+            skipped.add(UR_SKIP_MALFORMED_KEY)
+            continue
+        }
+        var lastChild = ChildNumber.ZERO
+        var depth = 1
+        val origin: CryptoKeypath? = cryptoHDKey.origin
+        if (origin != null && origin.components.isNotEmpty()) {
+            val lastComponent = origin.components[origin.components.size - 1]
+            if (lastComponent is IndexPathComponent) {
+                lastChild = ChildNumber(lastComponent.index, lastComponent.isHardened)
+            }
+            // The depth is optional in a key path (BCR-2020-007). The
+            // hummingbird test vectors leave it out, and unboxing it threw.
+            depth = origin.depth ?: origin.components.size
+        }
+        // The parent fingerprint belongs to the key itself, not to the
+        // origin. It used to be read only when the origin also named a
+        // source fingerprint, so a key without one was rebuilt with zeros:
+        // a different string from the signer's xpub, which the duplicate
+        // check then failed to match. A missing one stays zeros.
+        val parentFingerprint = cryptoHDKey.parentFingerprint?.takeIf { it.size == 4 } ?: ByteArray(4)
+        val parentFingerprintInt = ByteBuffer.wrap(parentFingerprint).int
+
+        // #254: purpose parsed guarded - the old bare
+        // substring(0..1) threw on short paths, NPE'd on a null
+        // origin, and coerced unknown purposes into BIP84 bytes.
+        val purpose = urPurposeFromPath(cryptoHDKey.origin?.path)
+        val type = urAccountType(purpose)
+        if (type == null) {
+            skipped.add("purpose ${purpose ?: "unparsed"} (unsupported)")
+            continue
+        }
+        // The script expression has to name the same account type as the
+        // origin purpose. An output with no script expression is judged by
+        // its purpose alone.
+        val exprs = outputDescriptor.scriptExpressions
+        if (!exprs.isNullOrEmpty() && urScriptType(exprs) != type) {
+            skipped.add(UR_SKIP_SCRIPT_PURPOSE)
+            continue
+        }
+        val version = when (type) {
+            AddressTypes.BIP44 ->
+                if (declaredTestnet) XPUB.MAGIC_TPUB else XPUB.MAGIC_XPUB
+            AddressTypes.BIP49 ->
+                if (declaredTestnet) XPUB.MAGIC_UPUB else XPUB.MAGIC_YPUB
+            else ->
+                if (declaredTestnet) XPUB.MAGIC_VPUB else XPUB.MAGIC_ZPUB
+        }
+        // The CBOR depth is an int; one that doesn't fit a BIP32 depth
+        // byte is skipped instead of being truncated.
+        val depthByte = DescriptorImportParser.depthByte(depth)
+        if (depthByte == null) {
+            skipped.add("key depth out of range")
+            continue
+        }
+        val xpub = XPUB.makeXPUB(
+            version,
+            depthByte,
+            parentFingerprintInt,
+            lastChild.i,
+            cryptoHDKey.chainCode,
+            cryptoHDKey.key
+        )
+        if (xpub == null) {
+            skipped.add(UR_SKIP_MALFORMED_KEY)
+            continue
+        }
+        keys.add(
+            URAccountKey(
+                xpub = xpub,
+                label = "Deposit BIP" + purpose,
+                type = type
+            )
+        )
+    }
+    // #254: every descriptor is emitted - the old loop returned on
+    // the first one; duplicates collapse loudly, never silently.
+    val deduped = dedupeAccountKeys(keys)
+    return URAccountDecode(deduped.keys, skipped + deduped.skipped)
+}
+
+internal const val UR_SKIP_MALFORMED_KEY = "malformed key material"
+internal const val UR_SKIP_SCRIPT_PURPOSE = "script expression and origin purpose disagree"
+
+/** Why a whole UR crypto-account is refused, importing nothing. */
+internal enum class URAccountRefusal {
+    WRONG_NETWORK,
+    UNSUPPORTED_NETWORK,
+    PRIVATE_KEY
+}
+
+/** The account type a crypto-account output's script expressions name, or null. */
+internal fun urScriptType(exprs: List<ScriptExpression>): AddressTypes? = when (exprs) {
+    listOf(ScriptExpression.WITNESS_PUBLIC_KEY_HASH) -> AddressTypes.BIP84
+    listOf(ScriptExpression.SCRIPT_HASH, ScriptExpression.WITNESS_PUBLIC_KEY_HASH) -> AddressTypes.BIP49
+    listOf(ScriptExpression.PUBLIC_KEY_HASH) -> AddressTypes.BIP44
     else -> null
 }
 
@@ -539,6 +831,9 @@ class ScanPubKeyFragment : Fragment() {
     // #254: multi-key UR payloads hand their whole account here - the
     // single-key contract above stays untouched for single payloads.
     private var onMultiKeyScan: ((URAccountDecode) -> Unit)? = null
+    // #617: Sparrow's Show QR (ur:crypto-output) goes to the descriptor
+    // confirm screen.
+    private var onDescriptorScan: ((DescriptorImport) -> Unit)? = null
     private var urPayloadDecoder: ((URDecoder.Result) -> String?)? = null
     // #71: label import registers this to feed QRPerf. Other callers leave it null.
     private var urTransmissionListener: ((Int, Int, Double) -> Unit)? = null
@@ -561,6 +856,10 @@ class ScanPubKeyFragment : Fragment() {
 
     internal fun setOnMultiKeyScanListener(callback: (URAccountDecode) -> Unit) {
         this.onMultiKeyScan = callback
+    }
+
+    internal fun setOnDescriptorScanListener(callback: (DescriptorImport) -> Unit) {
+        this.onDescriptorScan = callback
     }
 
     fun setURPayloadDecoder(decoder: (URDecoder.Result) -> String?) {
@@ -701,7 +1000,31 @@ class ScanPubKeyFragment : Fragment() {
                         // labels sheet rides its own decoder and never
                         // reaches this arm.
                         val account = getXpubFromUR(it)
+                        val descriptor = account.descriptor
+                        val descriptorSink = onDescriptorScan
                         when {
+                            descriptor != null && descriptorSink != null -> {
+                                // The camera stops behind the confirm
+                                // screen; the sheet resumes it on cancel.
+                                if (admitThroughGate("ur-output-" + descriptor.hashCode())) {
+                                    stopScanner()
+                                    descriptorSink(descriptor)
+                                }
+                            }
+                            descriptor != null -> {
+                                if (admitThroughGate("ur-error-public-key")) {
+                                    MaterialAlertDialogBuilder(requireContext())
+                                        .setTitle("Error decoding public key")
+                                        .setPositiveButton("Ok") { dialog, which ->
+                                            dialog.dismiss()
+                                        }.show()
+                                }
+                            }
+                            account.refusal != null && onMultiKeyScan != null -> {
+                                if (admitThroughGate("ur-account-refused-" + account.refusal.hashCode())) {
+                                    onMultiKeyScan?.invoke(account)
+                                }
+                            }
                             account.keys.size == 1 && account.skipped.isEmpty() ->
                                 dispatch(account.keys.first().xpub)
                             account.keys.isEmpty() && account.skipped.isEmpty() -> {
@@ -780,73 +1103,30 @@ class ScanPubKeyFragment : Fragment() {
         if (it.ur.registryType == RegistryType.CRYPTO_ACCOUNT) {
             val cryptoAccount = it.ur.decodeFromRegistry() as CryptoAccount
             fingerprintHex = Hex.toHexString(cryptoAccount.masterFingerprint).lowercase()
-            val keys = ArrayList<URAccountKey>()
-            val skipped = ArrayList<String>()
-            for (outputDescriptor in cryptoAccount.outputDescriptors) {
-                val cryptoHDKey = outputDescriptor.hdKey
-                var lastChild = ChildNumber.ZERO
-                var depth = 1
-                var parentFingerprint = ByteArray(4)
-                if (cryptoHDKey.origin != null) {
-                    if (cryptoHDKey.origin.components.isNotEmpty()) {
-                        val lastComponent =
-                            cryptoHDKey.origin.components[cryptoHDKey.origin.components.size - 1]
-                        if (lastComponent is IndexPathComponent) {
-                            lastChild = ChildNumber(lastComponent.index, lastComponent.isHardened)
-                        }
-                        depth = cryptoHDKey.origin.depth
-                    }
-                    if (cryptoHDKey.origin.sourceFingerprint != null) {
-                        parentFingerprint = cryptoHDKey.parentFingerprint
-                    }
-                }
-                val parentFingerprintInt = ByteBuffer.wrap(parentFingerprint).int
-
-                // #254: purpose parsed guarded - the old bare
-                // substring(0..1) threw on short paths, NPE'd on a null
-                // origin, and coerced unknown purposes into BIP84 bytes.
-                val purpose = urPurposeFromPath(cryptoHDKey.origin?.path)
-                val type = urAccountType(purpose)
-                if (type == null) {
-                    skipped.add("purpose ${purpose ?: "unparsed"} (unsupported)")
-                    continue
-                }
-                val version = when (type) {
-                    AddressTypes.BIP44 ->
-                        if (SentinelState.isTestNet()) XPUB.MAGIC_TPUB else XPUB.MAGIC_XPUB
-                    AddressTypes.BIP49 ->
-                        if (SentinelState.isTestNet()) XPUB.MAGIC_UPUB else XPUB.MAGIC_YPUB
-                    else ->
-                        if (SentinelState.isTestNet()) XPUB.MAGIC_VPUB else XPUB.MAGIC_ZPUB
-                }
-                val xpub = XPUB.makeXPUB(
-                    version,
-                    depth.toByte(),
-                    parentFingerprintInt,
-                    lastChild.i,
-                    cryptoHDKey.chainCode,
-                    cryptoHDKey.key
-                )
-                keys.add(
-                    URAccountKey(
-                        xpub = xpub,
-                        label = "Deposit BIP${purpose}",
-                        type = type
-                    )
-                )
-            }
-            // #254: every descriptor is emitted - the old loop returned on
-            // the first one; duplicates collapse loudly, never silently.
-            val deduped = dedupeAccountKeys(keys)
-            return URAccountDecode(deduped.keys, skipped + deduped.skipped)
+            return cryptoAccountKeys(cryptoAccount, SentinelState.isTestNet())
+        }
+        else if (it.ur.registryType == RegistryType.CRYPTO_OUTPUT) {
+            // #617: Sparrow's Show QR. The key, its script and its origin
+            // map to one account; no checksum in UR (CBOR has its own).
+            val output = it.ur.decodeFromRegistry() as CryptoOutput
+            return URAccountDecode(
+                emptyList(),
+                emptyList(),
+                descriptor = DescriptorImportParser.fromCryptoOutput(output, SentinelState.isTestNet())
+            )
         }
         else if (it.ur.registryType == RegistryType.BYTES) {
             val urBytes = it.ur.decodeFromRegistry()
             val decoder = StandardCharsets.UTF_8.newDecoder()
             val buf = ByteBuffer.wrap(urBytes as ByteArray)
             val charBuffer = decoder.decode(buf)
-            val xpubsJson = runCatching { JSONObject(charBuffer.toString()) }
-                .getOrElse { return URAccountDecode(emptyList(), emptyList()) }
+            val xpubsJson = try {
+                // #555: UR bytes decode to untrusted JSON text. Only a
+                // parse failure yields the empty result.
+                SafeJson.parseObject(charBuffer.toString(), JsonSource.LOCAL)
+            } catch (_: JSONException) {
+                return URAccountDecode(emptyList(), emptyList())
+            }
             try {
                 fingerprintHex = xpubsJson.getString("xfp").lowercase()
             } catch (e: Exception) {}
@@ -859,6 +1139,7 @@ class ScanPubKeyFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        if (isHostSessionLocked()) return
         if (AndroidUtil.isPermissionGranted(Manifest.permission.CAMERA, appContext)) {
             mCodeScanner?.startScanner()
         }
@@ -1021,4 +1302,23 @@ class ChooseCollectionFragment : Fragment() {
     }
 
 
+}
+/**
+ * Runs a collection import and returns what it failed with, or null.
+ * Only the failures an import is expected to raise are caught;
+ * cancellation always propagates, so a torn-down sheet stops cleanly.
+ */
+internal suspend fun importCollectionsGuarded(block: suspend () -> Unit): Exception? = try {
+    block()
+    null
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: java.io.IOException) {
+    e
+} catch (e: org.json.JSONException) {
+    e
+} catch (e: IllegalStateException) {
+    e
+} catch (e: IllegalArgumentException) {
+    e
 }

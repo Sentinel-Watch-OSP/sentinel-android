@@ -15,9 +15,16 @@ properties:
     visible: { id: "network_tor_status", text: "Enabled" }
     timeout: 240000
 - tapOn: { id: "networking_tor_btn", text: "DISABLE" }
+# Intended while paired: snackbar (showFloatingSnackBar, not
+# Toast.makeText) with R.string.tor_disable_dojo_blocked, no trailing period.
+# Wait with Maestro (extendedWaitUntil). Do not use wait_any TEXT / helper
+# ui_dump here: adb uiautomator dump fails with "UiAutomationService already
+# registered" while Maestro holds UiAutomation, so waitOk stays false even
+# when the snackbar was shown and Tor stays Enabled.
 - extendedWaitUntil:
-    visible: { text: "(?i).*won.t be able to disable Tor.*" }
-    timeout: 10000
+    visible: "You won't be able to disable Tor if Dojo is enabled"
+    timeout: 8000
+    label: "You won't be able to disable Tor if Dojo is enabled"
 - runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: TOR-03-refused, optional: true } } ] }
 - assertVisible: { id: "network_tor_status", text: "Enabled" }
 - back

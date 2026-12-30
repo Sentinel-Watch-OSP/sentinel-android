@@ -6,6 +6,7 @@ import com.samourai.wallet.bipWallet.WalletSupplier;
 import com.samourai.wallet.constants.BIP_WALLET;
 import com.samourai.wallet.hd.HD_Wallet;
 import com.samourai.wallet.util.FormatsUtilGeneric;
+import com.samourai.wallet.util.StrictJsonScreen;
 import com.samourai.wallet.util.SystemUtil;
 import org.apache.commons.lang3.StringUtils;
 import org.bouncycastle.util.encoders.Hex;
@@ -32,7 +33,8 @@ public class PayloadUtilGeneric {
 
     public boolean isBackupFile(String data) {
         try {
-            JSONObject jsonObj = new JSONObject(data);
+            // #575: screened before org.json (depth, values, strict syntax).
+            JSONObject jsonObj = StrictJsonScreen.parseObject(data, StrictJsonScreen.BACKUP_MAX_CHARS);
             if (jsonObj != null && jsonObj.has("payload")) {
                 return true;
             }

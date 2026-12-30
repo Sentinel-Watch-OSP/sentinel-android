@@ -3,13 +3,22 @@
 buildscript {
     ext {
         kotlin_version = '2.2.21'
-        compose_version =  '1.5.3'
         // KSP's version prefix must match kotlin_version exactly.
         ksp_version = '2.2.21-2.0.5'
     }
 
     repositories {
-        google()
+        // #573: Google's repository only serves Google's Android groups,
+        // and those groups never resolve from anywhere else.
+        exclusiveContent {
+            forRepository { google() }
+            filter {
+                includeGroupByRegex 'androidx\\..*'
+                includeGroupByRegex 'com\\.android(\\..*)?'
+                includeGroupByRegex 'com\\.google\\.android\\..*'
+                includeGroupByRegex 'com\\.google\\.testing\\..*'
+            }
+        }
         mavenCentral()
     }
     dependencies {
@@ -27,19 +36,25 @@ plugins {
     id 'com.google.devtools.ksp' version "$ksp_version" apply false
 }
 
-rootProject.allprojects {
-    repositories {
-        maven {
-            url = "https://raw.githubusercontent.com/guardianproject/gpmaven/master"
-        }
-        mavenCentral()
-        maven { url = 'https://jitpack.io' }
-    }
-}
-
+// #573: every module resolves from the same two repositories. Google's
+// repository is exclusive to Google's Android groups (androidx, com.android,
+// com.google.android, com.google.testing), and Maven Central serves the rest.
+// Each module used to add mavenLocal(), JitPack and guardianproject's gpmaven
+// as well. No dependency resolved from them, so they were removed: an unused
+// repository is still a place a same-named artifact could be served from.
+// gradle/verification-metadata.xml pins the checksum of every artifact these
+// repositories serve; see README.md for how to update it.
 allprojects {
     repositories {
+        exclusiveContent {
+            forRepository { google() }
+            filter {
+                includeGroupByRegex 'androidx\\..*'
+                includeGroupByRegex 'com\\.android(\\..*)?'
+                includeGroupByRegex 'com\\.google\\.android\\..*'
+                includeGroupByRegex 'com\\.google\\.testing\\..*'
+            }
+        }
         mavenCentral()
-        google()
     }
 }

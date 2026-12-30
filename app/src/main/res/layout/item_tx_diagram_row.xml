@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #635: the row is a vertical pair - the one-line name/value strip,
+     and (#729) under it the row's collection chips, gone unless the
+     payment pays one of the user's own collections. #729 moved the
+     tap-to-reveal address out of the row into one full-width panel
+     under the diagram (txDiagramAddressPanel), so a revealed address
+     never grows the row. The background selector shows the selected
+     wash and accent bar while this row's address is open. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_tx_diagram_row"
+    android:orientation="vertical"
+    android:paddingStart="8dp"
+    android:paddingEnd="8dp"
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp">
+
+    <!-- #729: the first line. The connector arm lands on this line's
+         vertical center, not the row's, so a row grown by chips keeps
+         its arm on its own text. -->
+    <LinearLayout
+        android:id="@+id/txDiagramRowLine"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <!-- #635: the marker slot. QA #666 item 3: INVISIBLE, not
+             GONE - the 16dp is reserved on every row, icon or not, so all
+             rows share one geometry and none hugs the centerline.
+             Decorative: the row and the card speak for it. -->
+        <ImageView
+            android:id="@+id/txDiagramRowIcon"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:contentDescription="@null"
+            android:importantForAccessibility="no"
+            android:visibility="invisible" />
+
+        <!-- QA #666: 12sp, joining the compose/UTXO amount style. #698:
+             the title hugs the left edge and the amount rides the right
+             edge, with the 8dp floor (#699) after the title.
+             #729: the amount is the protected side now - it is never
+             cut, in any mode, because it is what the user verifies
+             before signing. The title takes the remaining width and
+             ellipsizes; the collection names it used to carry ride the
+             chips below, and the full title is in the row's spoken
+             description. -->
+        <TextView
+            android:id="@+id/txDiagramRowName"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingStart="4dp"
+            android:paddingEnd="8dp"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/txDiagramRowValue"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:maxLines="1"
+            android:textSize="12sp" />
+
+    </LinearLayout>
+
+    <!-- #729: one quiet chip per collection the payment pays, wrapping
+         to more lines when they do not fit; a long name ellipsizes in
+         its own chip. The 20dp start padding sits the chips under the
+         title, past the 16dp marker slot. Names only: not focusable,
+         not tappable, not spoken on their own (the row's description
+         names them). -->
+    <com.samourai.sentinel.ui.collectionDetails.send.TxDiagramChipFlow
+        android:id="@+id/txDiagramRowChips"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:importantForAccessibility="noHideDescendants"
+        android:paddingStart="20dp"
+        android:paddingTop="2dp"
+        android:visibility="gone" />
+
+</LinearLayout>

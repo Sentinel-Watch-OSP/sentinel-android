@@ -92,8 +92,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
-HELPER_PORT=$HELPER_PORT "$HELPER_PY" "$SUITE/scripts/helper.py" & HPID=$!
-sleep 1; curl -fs "http://127.0.0.1:$HELPER_PORT/health" >/dev/null || echo "WARN: clipboard helper not running (clipboard flows will fail)"
+# Reuse a healthy helper on HELPER_PORT if one is already up (keeps PIN stamps).
+# When starting a new one, export DEVICE/PYTHONPATH so pin_enter and clipboard work.
+export DEVICE APP_ID PYTHONPATH="${PYTHONPATH:-$GRPC_STUB_DIR}"
+export ANDROID_SERIAL="${ANDROID_SERIAL:-$DEVICE}"
+HPID=""
+if curl -fs "http://127.0.0.1:$HELPER_PORT/health" >/dev/null 2>&1; then
+  echo "helper already healthy on :$HELPER_PORT (reusing)"
+else
+  HELPER_PORT=$HELPER_PORT "$HELPER_PY" "$SUITE/scripts/helper.py" & HPID=$!
+  sleep 1
+  curl -fs "http://127.0.0.1:$HELPER_PORT/health" >/dev/null || echo "WARN: clipboard helper not running (clipboard flows will fail)"
+fi
 adb -s "$DEVICE" shell pm grant "$APP_ID" android.permission.CAMERA 2>/dev/null
 adb -s "$DEVICE" logcat -c 2>/dev/null
 adb -s "$DEVICE" logcat -v threadtime > "$OUT/logcat.raw" 2>/dev/null & LCPID=$!

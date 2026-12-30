@@ -1,0 +1,33 @@
+appId: ${APP_ID}
+name: SYNC562-NAV-ADDKEY
+tags:
+  - rc3
+  - sync
+---
+# #562 navigation only: add throwaway key VPUB_C to the existing collection
+# ${COLLECTION} and stop on the edit screen BEFORE Save. tools: sync562.py
+# savesend taps Save, then opens A0 -> Send at once and samples its total.
+- runFlow: ../subflows/home.yaml
+- runFlow:
+    file: ../subflows/paste_pubkey.yaml
+    env:
+      KEY: ${VPUB_C}
+- runFlow: ../subflows/wait_choose_collection.yaml
+- repeat:
+    while:
+      notVisible: { text: "${COLLECTION}" }
+    times: 6
+    commands:
+      - swipe: { start: "50%, 85%", end: "50%, 60%", duration: 500 }
+      - waitForAnimationToEnd: { timeout: 1000 }
+- tapOn: { text: "${COLLECTION}", label: "Pick the existing collection" }
+- extendedWaitUntil: { visible: { id: "bottomSheetInputField" }, timeout: 20000 }
+- tapOn: { id: "bottomSheetInputField" }
+- eraseText: 30
+- inputText: "T562-C"
+- hideKeyboard
+- tapOn: { id: "bottomSheetConfirmPositiveBtn" }
+- extendedWaitUntil: { visible: { id: "saveCollectionMenuItem" }, timeout: 30000 }
+# No hideKeyboard here: with no keyboard up it acts as Back and leaves the edit
+# screen without saving (that is what failed in the first .15 attempt).
+- assertVisible: { id: "saveCollectionMenuItem", label: "Stop before Save (box script taps it)" }

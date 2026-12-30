@@ -67,20 +67,48 @@
         app:layout_constraintTop_toTopOf="parent"
         app:srcCompat="@drawable/ic_baseline_wallet_24" />
 
+    <!--
+        #728: end is the drag handle, not the parent. The previous
+        24dp parent-end margin sat inside the handle's 8dp-to-32dp
+        slot and overlapped the last 8dp of the balance (and street
+        mode "***"). 12dp keeps a gap in front of the handle;
+        goneMarginEnd=24dp restores the old parent-end inset if the
+        handle is ever GONE. ellipsize=end covers long balances.
+    -->
     <TextView
         android:id="@+id/rvItemCollectionBalance"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="24dp"
+        android:layout_marginEnd="12dp"
         android:text="TextView"
         android:ellipsize="end"
         android:gravity="end"
         android:textStyle="bold"
         app:layout_constraintBottom_toBottomOf="@+id/rvItemCollectionTextColumn"
-        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintEnd_toStartOf="@+id/rvItemCollectionDragHandle"
+        app:layout_goneMarginEnd="24dp"
         app:layout_constraintHorizontal_bias="1.0"
         app:layout_constraintStart_toStartOf="@+id/guideline2"
         app:layout_constraintTop_toTopOf="@+id/rvItemCollectionTextColumn" />
+
+    <!--
+        #444: drag handle. Home-only affordance - the stacked layout
+        (choose-collection sheet) never shows it and nothing attaches
+        ItemTouchHelper there, so the picker stays a picker. The tap
+        row stays untouched: only this ImageView starts a drag
+        (onStartDrag), never the row.
+    -->
+    <ImageView
+        android:id="@+id/rvItemCollectionDragHandle"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:layout_marginEnd="8dp"
+        android:contentDescription="@string/collection_drag_handle"
+        android:tint="#E4E4E4"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:srcCompat="@drawable/ic_baseline_drag_handle_24" />
 
     <androidx.constraintlayout.widget.Guideline
         android:id="@+id/guideline2"

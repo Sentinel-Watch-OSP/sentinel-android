@@ -17,6 +17,9 @@ import com.samourai.sentinel.data.whirlpool.CoinLabel
 import com.samourai.sentinel.ui.collectionDetails.transactions.LabelEdit
 import com.samourai.sentinel.databinding.ActivityUtxoDetailsBinding
 import com.samourai.sentinel.ui.SentinelActivity
+import com.samourai.sentinel.ui.utils.PrefsUtil
+import com.samourai.sentinel.ui.utils.ZebraStripedAddress
+import com.samourai.sentinel.util.StreetModeDisplay
 import com.samourai.sentinel.ui.webview.ExplorerBinding
 import com.samourai.sentinel.ui.webview.ExplorerOpener
 import com.samourai.sentinel.util.UtxoMetaUtil
@@ -39,6 +42,8 @@ class UtxoDetailsActivity : SentinelActivity() {
     private var blocked: Boolean? = null
     private val utxoDao: UtxoDao by inject(UtxoDao::class.java)
     private val labelRepository: LabelRepository by inject(LabelRepository::class.java)
+    private val prefsUtil: PrefsUtil by inject(PrefsUtil::class.java)
+    private var clearCoinAmount: String? = null
     private var currentLabelText: String? = null
     private var storedLabel: String? = null
     private var storedOrigin: String? = null
@@ -69,7 +74,6 @@ class UtxoDetailsActivity : SentinelActivity() {
         window.navigationBarColor = ContextCompat.getColor(this, R.color.grey_homeActivity)
         binding.toolbarUtxoActivity.setBackgroundColor(ContextCompat.getColor(this, R.color.mpm_black))
         val addressTextView = binding.utxoDetailsAddress
-        val amountTextView = binding.utxoDetailsAmount
         val statusTextView = binding.utxoDetailsSpendableStatus
         val hashTextView = binding.utxoDetailsHash
         val df = DecimalFormat("#")
@@ -93,8 +97,16 @@ class UtxoDetailsActivity : SentinelActivity() {
             }
             address = it[0].addr
             coinPubKey = it[0].pubKey
-            amountTextView.text = (df.format(it[0].value?.div(1e8))).toString() + " BTC"
-            addressTextView.text = it[0].addr
+            showCoinAmount(df.format(it[0].value?.div(1e8)) + " BTC")
+            // #713 leg-7: the detail address stripes like the list
+            // row it came from. The copy dialog reads `address` (the
+            // plain var) - the spans only recolor, never rewrite.
+            // Utxo.addr is String? - the stripe wants a plain String.
+            // Empty on null: the old bare assign cleared the line, and
+            // stripe() returns an empty string unchanged, so parity holds.
+            addressTextView.text = ZebraStripedAddress.stripe(
+                this@UtxoDetailsActivity, it[0].addr ?: ""
+            )
             if (watchesCoinLabel) renderCoinLabel()
         }
         hashTextView.setText(idx)
@@ -165,6 +177,24 @@ class UtxoDetailsActivity : SentinelActivity() {
                         .show()
                 }.setNegativeButton(R.string.no) { dialog, whichButton -> }.show()
         }
+    }
+
+    override fun onAdmittedResume() {
+        super.onAdmittedResume()
+        // Street Mode is read again after recreation and after Settings.
+        clearCoinAmount?.let { showCoinAmount(it) }
+    }
+
+    /**
+     * #741: the coin value follows Street Mode. The label and the
+     * explorer action stay as they are.
+     */
+    private fun showCoinAmount(clear: String) {
+        clearCoinAmount = clear
+        if (!::binding.isInitialized) return
+        binding.utxoDetailsAmount.text = StreetModeDisplay.amountText(
+            clear, prefsUtil.streetMode == true
+        )
     }
 
     /**

@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "network": "mainnet",
+  "threshold": 2,
+  "signers": [
+    {
+      "id": "alice",
+      "name": "Alice (test)",
+      "paymentCode": "PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt",
+      "notificationAddress": "1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho"
+    },
+    {
+      "id": "bob",
+      "name": "Bob (test)",
+      "paymentCode": "PM8TJhsVbBaa22nzgXEZPxQtmqyHRowjMNB4uKmpQpd8MXg44oDdqyYun2by77Gr9btZ9BkUQxEfE1f5HdPvmiWSddiDYVDTf8EmbLBhoVoHW16AXG5X",
+      "notificationAddress": "114ud4V7BJ2h1rDk7yFxwcTD4SeraUTgFD"
+    },
+    {
+      "id": "carol",
+      "name": "Carol (test)",
+      "paymentCode": "PM8TJd9UpDx88KN15LvhsN8jE4yyq19sTN1u1ZCA7wNYw3N4DQheEpkQDiFWxrhr4xUmepdFcTbYg8F3Cz3FUhkQ4BWcEUa3fddYMP7myKtSx863FNaW",
+      "notificationAddress": "1BNBMvDGSZPuqbxrS4We6SENESBLQSsgCc"
+    }
+  ]
+}

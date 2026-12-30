@@ -25,6 +25,7 @@ import com.google.zxing.Result
 import com.sparrowwallet.hummingbird.ResultType
 import com.sparrowwallet.hummingbird.URDecoder
 import timber.log.Timber
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -315,6 +316,13 @@ class QRScanner : FrameLayout, DefaultLifecycleObserver {
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                // #812: cancelling _scope (for example in releaseResources()
+                // when the lifecycle owner is destroyed) is not a decode
+                // failure. Rethrow so the coroutine ends quietly instead of
+                // logging a decode error, resetting the progress UI, or
+                // handing a failure to the UR listener.
+                throw e
             } catch (e: Exception) {
                 Timber.e("ur-decode %s", e.javaClass.simpleName)
                 withContext(Dispatchers.Main){

@@ -28,7 +28,12 @@ properties:
             - inputText: "KeyB"
             - tapOn: { id: "bottomSheetConfirmPositiveBtn" }
       - waitForAnimationToEnd: { timeout: 5000 }
-- tapOn: { id: "moreButton", rightOf: { text: "KeyB" }, label: "key menu for KeyB" }
+- tapOn:
+    id: "moreButton"
+    childOf:
+      id: "constraintLayoutRv"
+      containsDescendants: [ { id: "pubKeyItemLabel", text: "KeyB" } ]
+    label: "key menu for KeyB"
 - waitForAnimationToEnd: { timeout: 3000 }
 - tapOn: "Edit"
 - extendedWaitUntil: { visible: { id: "bottomSheetInputField" }, timeout: 10000 }

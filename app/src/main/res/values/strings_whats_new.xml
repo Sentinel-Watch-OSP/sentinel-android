@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="whats_new_title" translatable="false">What\'s new</string>
+    <string name="whats_new_notes_hint" translatable="false">Full notes for this version are at this address. Copy it and open it in a browser you trust. Sentinel does not open it.</string>
+    <string name="whats_new_copy" translatable="false">Copy address</string>
+    <string name="whats_new_dismiss" translatable="false">Got it</string>
+    <string name="whats_new_clip_label" translatable="false">Release notes</string>
+</resources>

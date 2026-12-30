@@ -5,7 +5,7 @@ tags:
 - p2
 - settings
 properties:
-  plan: 'SET-12: Explorer selection list opens with choices; cancel keeps the current one'
+  plan: 'SET-12: Explorer selection list opens with choices; Back dismisses the sheet and keeps the current one'
   expect: pass
 ---
 - runFlow: ../subflows/open_settings.yaml
@@ -15,6 +15,8 @@ properties:
 - waitForAnimationToEnd: { timeout: 3000 }
 - runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: SET-12-list, optional: true } } ] }
 - assertVisible: { text: "${output.ex}" }
-- tapOn: { text: "(?i)cancel" }
-- assertVisible: { text: "${output.ex}", below: { text: "Explorer" } }
+- back
+- waitForAnimationToEnd: { timeout: 3000 }
+- assertVisible: { text: "Settings", label: "Chooser sheet dismissed; Settings still showing" }
+- assertVisible: { text: "${output.ex}", below: { text: "Explorer" }, label: "Current explorer unchanged" }
 - back

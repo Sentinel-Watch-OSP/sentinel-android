@@ -5,13 +5,15 @@ tags:
 - p0
 - settings
 - security
-- known
 properties:
-  plan: 'PIN-17: Backup export asks for the PIN first (known N4: it does not)'
-  expect: fail
-  known: 'Known N4 (P0 per plan): export and erase are not PIN-gated. Erase is never tapped by this suite'
+  plan: 'PIN-17: Backup export asks for the PIN first'
+  expect: pass
 ---
 - runFlow: ../subflows/open_settings.yaml
+- assertVisible:
+    containsChild: { id: "android:id/widget_frame", containsChild: { id: "android:id/checkbox", checked: true } }
+    containsDescendants: [ { text: "User PIN code" } ]
+    label: "User PIN code is on"
 - scrollUntilVisible:
     element: { text: "Export Sentinel Backup" }
     direction: DOWN

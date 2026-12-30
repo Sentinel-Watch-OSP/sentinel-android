@@ -16,9 +16,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * #488: the derivation-path counter keeps its own line at the widths and
- * font scales a phone actually uses, and the restore-or-new prompt is
- * centered with the rest of that sheet.
+ * #720 / #488: the shortened derivation-path counter stays in the title
+ * column, keeps its own line at the widths and font scales a phone
+ * actually uses, and the restore-or-new prompt is centered with the
+ * rest of that sheet.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -33,13 +34,27 @@ class DerivationProgressLayoutTest {
                 val row = inflateDojoRow(widthDp, scale)
                 val status = row.findViewById<TextView>(R.id.network_dojo_status)
                 val title = textWith(row, "Dojo Full Node")
-                // Both buttons are showing, which is what used to squeeze
-                // the counter onto a leftover row. The status now spans
-                // the column under them.
+                val block = row.findViewById<View>(R.id.network_dojo_title_block)
+                val details = row.findViewById<View>(R.id.networking_dojo_details_btn)
+                // #720: both buttons are showing, and the status stays in
+                // the title column rather than running under Details.
+                assertEquals(
+                    "status should stay in the title block at ${widthDp}dp x$scale",
+                    block,
+                    status.parent
+                )
+                // Status has a 4dp end margin, so it can be slightly
+                // narrower than the title, but it must stay in that column.
                 assertTrue(
-                    "status should extend past the title column at ${widthDp}dp x$scale " +
-                        "(status=${status.width} title=${title.width})",
-                    status.width > title.width
+                    "status should stay in the title column at ${widthDp}dp x$scale " +
+                        "(status=${status.width} title=${title.width} " +
+                        "status.left=${status.left} title.left=${title.left})",
+                    status.width <= title.width && status.left >= title.left
+                )
+                assertTrue(
+                    "status must not run under Details at ${widthDp}dp x$scale " +
+                        "(status.right=${status.right} details.left=${details.left})",
+                    status.right <= details.left
                 )
                 val narrow = linesOf(row, status, KeyRegistrationBurst.progressText(1, 9))
                 val wide = linesOf(row, status, KeyRegistrationBurst.progressText(14, 19))
@@ -50,7 +65,7 @@ class DerivationProgressLayoutTest {
                 )
                 assertEquals("14 of 19", wide.last())
                 assertTrue(wide.dropLast(1).none { it.contains(" of ") })
-                val label = "Registering derivation paths with Dojo\u2026"
+                val label = "Registering paths\u2026"
                 val labelPx = status.paint.measureText(label)
                 val inner = status.width - status.paddingLeft - status.paddingRight
                 if (inner >= labelPx) {
@@ -124,9 +139,8 @@ class DerivationProgressLayoutTest {
             .inflate(R.layout.activity_network, null)
         val row = root.findViewById<View>(R.id.network_dojo_layout)
         row.findViewById<View>(R.id.networking_dojo_details_btn).visibility = View.VISIBLE
-        // The burst's labels take the whole column (NetworkActivity does
-        // this for progress and residue).
-        DojoRowLayout.placeStatus(row, wide = true)
+        // #720: burst labels stay under the title, in the title column.
+        DojoRowLayout.placeStatus(row, wide = false)
         val px = (widthDp * themed.resources.displayMetrics.density).toInt()
         row.measure(
             MeasureSpec.makeMeasureSpec(px, MeasureSpec.EXACTLY),

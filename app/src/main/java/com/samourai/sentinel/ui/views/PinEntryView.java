@@ -107,6 +107,12 @@ public class PinEntryView extends FrameLayout implements View.OnClickListener {
             return false;
         });
         setButtonLabels();
+        // #565: digits, back, and confirm refuse fully and (API 29+)
+        // partially obscured taps. XML already sets filterTouchesWhenObscured
+        // for the official full-obscure flag.
+        for (View key : new View[] { ta, tb, tc, td, te, tf, tg, th, ti, tj, tback, tconfirm }) {
+            ObscuredTouches.refuse(key);
+        }
         addView(view);
     }
 

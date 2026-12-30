@@ -8,8 +8,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentManager
@@ -21,10 +24,20 @@ import androidx.preference.PreferenceFragmentCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.samourai.sentinel.R
 import com.samourai.sentinel.core.access.AccessFactory
+import com.samourai.sentinel.core.access.PinAttemptThrottle
+import com.samourai.sentinel.core.access.PinMaterialStore
+import com.samourai.sentinel.core.access.PrefsPinAttemptStore
 import com.samourai.sentinel.core.access.PinVault
+import com.samourai.sentinel.core.access.PrefsPinMaterialStore
 import com.samourai.sentinel.core.access.UnlockResult
+import com.samourai.sentinel.core.access.UnavailableReason
+import com.samourai.sentinel.data.db.LegacySentinelDat
+import com.samourai.sentinel.data.db.LegacySentinelNotice
 import com.samourai.sentinel.data.db.SentinelRoomDb
 import com.samourai.sentinel.data.db.appWalletPayloads
+import com.samourai.sentinel.data.db.legacySentinelBesideFiles
+import com.samourai.sentinel.data.db.legacySentinelNotice
+import com.samourai.sentinel.data.db.openLegacySentinelDat
 import com.samourai.sentinel.data.repository.Bip329Exporter
 import com.samourai.sentinel.data.repository.Bip329Importer
 import com.samourai.sentinel.ui.fragments.ImportLabelsScanBottomSheet
@@ -32,12 +45,16 @@ import java.io.StringReader
 import com.samourai.sentinel.data.repository.ImportResult
 import com.samourai.sentinel.data.repository.CollectionRepository
 import com.samourai.sentinel.data.repository.ExchangeRateRepository
+import com.samourai.sentinel.disguise.DisguiseController
+import com.samourai.sentinel.disguise.DisguiseCoordinator
+import com.samourai.sentinel.disguise.TaskCloser
 import com.samourai.sentinel.tor.SentinelTorManager
+import com.samourai.sentinel.ui.MigrationActivity
 import com.samourai.sentinel.ui.SentinelActivity
-import com.samourai.sentinel.ui.dojo.CommunityDojoCache
-import com.samourai.sentinel.ui.dojo.PayNymCache
 import com.samourai.sentinel.ui.dojo.DojoUtility
 import com.samourai.sentinel.ui.dojo.PubKeyRescanner
+import com.samourai.sentinel.ui.dojo.gapprobe.GapProbeDialogs
+import com.samourai.sentinel.ui.collectionDetails.send.RecentlyPaidOwnAddresses
 import com.samourai.sentinel.ui.home.HomeActivity
 import com.samourai.sentinel.ui.home.fiatDisabledPreference
 import com.samourai.sentinel.ui.utils.PrefsUtil
@@ -47,6 +64,7 @@ import com.samourai.sentinel.ui.views.KdfProgressOverlay
 import com.samourai.sentinel.ui.views.LockScreenDialog
 import com.samourai.sentinel.ui.views.alertWithInput
 import com.samourai.sentinel.ui.views.applyScreenshotPolicy
+import com.samourai.sentinel.ui.views.screenshotsBlocked
 import com.samourai.sentinel.ui.views.confirm
 import com.samourai.sentinel.ui.webview.ExplorerBinding
 import com.samourai.sentinel.ui.webview.ExplorerOpener
@@ -96,7 +114,43 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
 
     private var gateBusy = false
 
+    /** #791: true while a PIN removal check runs, so a second entry waits. */
+    private var removeBusy = false
+
     internal var gatePinVerifier: (String) -> UnlockResult = { pin -> PinVault(prefsUtil).verify(pin) }
+
+    /**
+     * #708: test hook so a mid-flight dismiss can be observed before the
+     * disable result is applied. Production uses PinVault.disable.
+     */
+    internal var removePinDisabler: (pin: String, filesDir: File) -> Boolean =
+        { pin, filesDir ->
+            PinVault(prefsUtil).disable(
+                pin,
+                appWalletPayloads(filesDir),
+                LegacySentinelDat(legacySentinelBesideFiles(filesDir)),
+            )
+        }
+
+    /**
+     * Hide as Tasks: the launcher switch, the stored setting, the to-do
+     * list and payment notifications. Tests replace it to inject a failing
+     * package manager.
+     */
+    internal var disguiseCoordinatorProvider: () -> DisguiseCoordinator =
+        { DisguiseCoordinator.forApp(requireContext(), prefsUtil) }
+
+    /** Closes Sentinel's task after the switch. Tests replace it. */
+    internal var taskCloser: (Activity) -> Unit = { TaskCloser.closeWholeTask(it) }
+
+    /** The countdown on the first Hide as Tasks confirmation. */
+    private val countdownHandler = Handler(Looper.getMainLooper())
+    private var hideCountdown: Runnable? = null
+
+    private fun cancelHideCountdown() {
+        hideCountdown?.let { countdownHandler.removeCallbacks(it) }
+        hideCountdown = null
+    }
 
     /**
      * #220: first pin of a set-pin flow. Memory of this fragment instance
@@ -105,7 +159,7 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
     private var pendingNewPin: String? = null
 
     /** #288: the destructive actions that ask for the PIN first. */
-    private enum class GatedAction { EXPORT, ERASE }
+    private enum class GatedAction { EXPORT, ERASE, HIDE_ON, HIDE_OFF }
 
     /**
      * #288: which action a successful PIN entry should run. Memory of this
@@ -137,6 +191,8 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         setPreferencesFromResource(R.xml.main_preferences, rootKey)
+        // Shown from onResume only when sentinel.dat is still on disk.
+        findPreference<Preference>("legacySentinel")?.isVisible = false
     }
 
     /**
@@ -165,6 +221,7 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
 
     override fun onDestroyView() {
         kdfOverlay.dismiss()
+        cancelHideCountdown()
         gateBusy = false
         parentFragmentManager.removeOnBackStackChangedListener(padBackStackListener)
         // Leaving the screen with the flag still set would keep Settings
@@ -177,6 +234,44 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
         super.onResume()
         // Pairing can change while this screen is underneath the sheet.
         if (preferenceManager != null) setExplorerSettings()
+        if (preferenceManager != null) refreshPinSealSummary()
+        if (preferenceManager != null) refreshLegacySentinelNotice()
+    }
+
+    /**
+     * #817: sentinel.dat from an older install is still on disk. The row
+     * opens the migration screen, which imports it or removes it.
+     */
+    private fun refreshLegacySentinelNotice() {
+        if (findPreference<Preference>("legacySentinel") == null) return
+        if (!isAdded) return
+        val dat = requireContext().openLegacySentinelDat()
+        val pinConfigured = prefsUtil.isPinConfigured()
+        settingsScope.launch {
+            val notice = withContext(Dispatchers.IO) {
+                legacySentinelNotice(dat.readForm(), pinConfigured)
+            }
+            if (!isAdded) return@launch
+            val row = findPreference<Preference>("legacySentinel") ?: return@launch
+            row.isVisible = notice != LegacySentinelNotice.HIDDEN
+            row.summary = when (notice) {
+                LegacySentinelNotice.WAITING_IN_CLEAR_UNCOVERED ->
+                    getString(R.string.legacy_sentinel_summary_unprotected)
+                LegacySentinelNotice.WAITING_IN_CLEAR ->
+                    getString(R.string.legacy_sentinel_summary_clear)
+                else -> getString(R.string.legacy_sentinel_summary)
+            }
+        }
+    }
+
+    /**
+     * #790: while the stored PIN wrap is not sealed by the device keystore,
+     * the PIN row says so. The state comes from the stored wrap, so the
+     * warning stays until a later unlock seals it.
+     */
+    private fun refreshPinSealSummary() {
+        val box = findPreference<CheckBoxPreference>("pinEnabled") ?: return
+        box.summaryOn = pinEnabledSummary(PrefsPinMaterialStore(prefsUtil), requireContext().getString(R.string.pin_unsealed_warning))
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -206,11 +301,22 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
 
         setExchangeSettings()
         setExplorerSettings()
+        refreshLegacySentinelNotice()
+        findPreference<Preference>("legacySentinel")?.setOnPreferenceClickListener {
+            startActivity(Intent(requireContext(), MigrationActivity::class.java))
+            true
+        }
 
         val pineEntryCheckBox = findPreference<CheckBoxPreference>("pinEnabled")
+        refreshPinSealSummary()
         pineEntryCheckBox?.let {
             it.setOnPreferenceChangeListener { _, newValue ->
                 val enabling = newValue == true
+                // Hide as Tasks needs the PIN: the way in is a public gesture.
+                if (!enabling && prefsUtil.hideAsTasks == true) {
+                    showHideNeedsPin(R.string.pin_remove_blocked_hidden)
+                    return@setOnPreferenceChangeListener false
+                }
                 showPinDialog(
                     message = if (enabling) "Enter new pin code" else "Enter current pin code",
                     requestKey = REQUEST_KEY_PIN_ENTER,
@@ -237,6 +343,15 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
                 prefsUtil.streetMode = pref.isChecked
                 true
             }
+        }
+
+        // Hide as Tasks: the box only changes after the switch worked, so
+        // the change is vetoed here and the flow below sets it.
+        val hideAsTasksPref = findPreference<CheckBoxPreference>("hideAsTasks")
+        hideAsTasksPref?.isChecked = prefsUtil.hideAsTasks == true
+        hideAsTasksPref?.setOnPreferenceChangeListener { _, newValue ->
+            if (newValue == true) confirmHide() else confirmShow()
+            false
         }
 
         // Home reads PrefsUtil, not the checkbox widget. Copy the new
@@ -326,6 +441,18 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
                     true
                 }
 
+        findPreference<Preference>("gapProbe")
+                ?.setOnPreferenceClickListener {
+                    // No collection context here, so the same picker the
+                    // collection All tab uses: every xpub, ypub and zpub
+                    // account the app knows about.
+                    GapProbeDialogs.pickAndRun(
+                        requireActivity() as SentinelActivity,
+                        GapProbeDialogs.targetsFrom(collectionRepository.collectionsSnapshot())
+                    )
+                    true
+                }
+
         findPreference<Preference>("import")
                 ?.setOnPreferenceClickListener {
                     startActivity(Intent(requireActivity(), ImportBackUpActivity::class.java))
@@ -373,7 +500,9 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
      * (off) until the next resume. [SentinelActivity.onResume] still
      * owns the value at every other entry.
      */
-    private fun applyDisplaySecurePreference(enabled: Boolean) {
+    private fun applyDisplaySecurePreference(newValue: Boolean) {
+        // Hide as Tasks keeps the window secure whatever this switch says.
+        val enabled = screenshotsBlocked(newValue, prefsUtil.hideAsTasks)
         activity?.window?.applyScreenshotPolicy(enabled)
     }
 
@@ -509,6 +638,17 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
      * completed wipe into a reported error.
      */
     private fun erasePayloadFiles(filesDir: File) {
+        // #786: the PIN settings are gone, so the folder is no longer
+        // marked as protected. Left behind, the marker would refuse every
+        // plaintext write of the next wallet. It goes before the payloads:
+        // while they are still encrypted, they set the floor themselves.
+        try {
+            if (appWalletPayloads(filesDir).firstOrNull()?.clearProtectionMarker() == false) {
+                Timber.w("Erase: the protection marker remains on disk")
+            }
+        } catch (e: Exception) {
+            Timber.e(e, "Erase: could not clear the protection marker")
+        }
         appWalletPayloads(filesDir).forEach { record ->
             try {
                 if (!record.deleteAll()) {
@@ -521,8 +661,14 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
     }
 
     private fun clearWallet() {
+        val disguise = disguiseCoordinatorProvider()
+        var message = "All collections will be erased, Dojo/server disconnected and settings reset"
+        // The Tasks list lives outside the wallet data and goes with it.
+        if (disguise.eraseWarningNeeded()) {
+            message += "\n\n" + getString(R.string.erase_tasks_warning)
+        }
         (activity as AppCompatActivity).confirm(label = "Are you sure?",
-                message = "All collections will be erased, Dojo/server disconnected and settings reset",
+                message = message,
                 positiveText = "Yes",
                 negativeText = "No",
                 onConfirm = { confirmed ->
@@ -532,52 +678,50 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
                         // fragment call.
                         val payloadFilesDir = requireContext().filesDir
                         val noBackupDir = requireContext().noBackupFilesDir
+                        val legacySentinel = requireContext().openLegacySentinelDat()
                         settingsScope.launch {
                             try {
+                                // Public output scripts only, but a wipe
+                                // must not leave the next wallet in this
+                                // process inheriting the previous skips.
+                                RecentlyPaidOwnAddresses.reset()
+                                // The Sentinel icon comes back and the Tasks list
+                                // goes before anything is wiped. If the icon can't
+                                // be restored nothing is erased, so the user is not
+                                // left with a hidden, empty app.
+                                val restored = withContext(Dispatchers.IO) { disguise.restoreForErase() }
+                                if (!restored) {
+                                    (activity as AppCompatActivity).showFloatingSnackBar(
+                                            parent_view = requireView(),
+                                            text = getString(R.string.erase_icon_failed)
+                                    )
+                                    return@launch
+                                }
                                 SentinelTorManager.stop()
                                 withContext(Dispatchers.IO) {
-                                    // The saved Community Dojos list goes
-                                    // first, so a later step that throws
-                                    // cannot leave it behind;
-                                    // prefs.clearAll() below resets the Dojo
-                                    // Bay address and its code.
-                                    try {
-                                        CommunityDojoCache.forDirectory(noBackupDir).clear()
-                                    } catch (e: Exception) {
-                                        Timber.e(e, "Erase: could not delete the saved Community Dojos list")
-                                    }
-                                    // The PayNym avatars and names looked up
-                                    // for pre-pair dialogs go with it.
-                                    try {
-                                        PayNymCache.forDirectory(noBackupDir).clear()
-                                    } catch (e: Exception) {
-                                        Timber.e(e, "Erase: could not delete the PayNym cache")
-                                    }
-                                    roomDb.eraseStoredRows()
-                                    dojoUtility.clearDojo()
-                                    prefsUtil.clearAll()
-                                    // Clear the PIN state BEFORE reset() so the
-                                    // resulting empty payload is written in the
-                                    // same (plaintext) form it will be read back in.
-                                    AccessFactory.getInstance(null).clearDataKey()
-                                    AccessFactory.getInstance(null).pin = null
-                                    AccessFactory.getInstance(null).setPinProtected(false)
-                                    collectionRepository.reset()
-                                    UtxoMetaUtil.clearAll()
-                                    // #298: erase the payload files too - reset()
-                                    // and clearAll() above persist asynchronously
-                                    // and their empty writes may land after this,
-                                    // which is fine: rotation needs an existing
-                                    // primary, and by now there is none. What
-                                    // reappears is the cleared state with nothing
-                                    // behind it.
-                                    erasePayloadFiles(payloadFilesDir)
+                                    eraseWalletData(
+                                        payloadFilesDir = payloadFilesDir,
+                                        noBackupDir = noBackupDir,
+                                        prefsUtil = prefsUtil,
+                                        eraseStoredRows = { roomDb.eraseStoredRows() },
+                                        erasePayloadFiles = { erasePayloadFiles(payloadFilesDir) },
+                                        legacySentinel = legacySentinel,
+                                        clearDojo = { dojoUtility.clearDojo() },
+                                        resetCollections = {
+                                            collectionRepository.reset()
+                                            UtxoMetaUtil.clearAll()
+                                        },
+                                    )
                                     // #164: no second stop() here - the pre-wipe
                                     // stop above already owns the shutdown; a
                                     // posthumous second call re-published STOPPING
                                     // after the observer's OFF and wedged the
                                     // state for process lifetime.
                                 }
+                                // Again after the wipe IO, so a broadcast
+                                // that finished during the erase cannot
+                                // leave skips for the next wallet.
+                                RecentlyPaidOwnAddresses.reset()
                                 startActivity(Intent(activity, HomeActivity::class.java).apply {
                                     // #528: CLEAR_TASK is ignored unless NEW_TASK is set too.
                                     addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -626,6 +770,11 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
      *
      * With no PIN configured there is nothing to check and the action runs as
      * before; this gate is not a substitute for setting one.
+     *
+     * [LockScreenDialog.PURPOSE_GATE] posts the PIN in the fragment result.
+     * [LockScreenDialog.PURPOSE_UNLOCK] is only the app unlock pad: it keeps
+     * the PIN in the unlock handoff and posts an empty result, which this
+     * listener would read as a blank PIN.
      */
     private fun requirePin(action: GatedAction) {
         if (!prefsUtil.isPinConfigured()) {
@@ -636,7 +785,7 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
         showPinDialog(
             message = "Enter current pin code",
             requestKey = REQUEST_KEY_PIN_GATE,
-            purpose = LockScreenDialog.PURPOSE_UNLOCK,
+            purpose = LockScreenDialog.PURPOSE_GATE,
             tag = TAG_PIN_GATE
         )
     }
@@ -669,6 +818,11 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
                 gateBusy = false
             }
             if (!isAdded) return@launch
+            val current = parentFragmentManager.findFragmentByTag(TAG_PIN_GATE) as? LockScreenDialog
+            if (current !== dialog || !dialog.isAdded || dialog.view == null || dialog.isRemoving) {
+                pendingGatedAction = null
+                return@launch
+            }
             when (result) {
                 UnlockResult.Success -> {
                     // Consume the authorisation before running, so a replayed
@@ -682,7 +836,13 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
                     dialog.showError()
                 }
                 is UnlockResult.Unavailable -> {
-                    val unavailable = getString(R.string.pin_unavailable)
+                    // #790: a lost keystore key or missing PIN data is not
+                    // worth a retry; say which layer failed.
+                    val unavailable = if (result.reason == UnavailableReason.TRY_AGAIN) {
+                        getString(R.string.pin_unavailable)
+                    } else {
+                        result.message
+                    }
                     dialog.resetPad(unavailable)
                     context?.let { Toast.makeText(it, unavailable, Toast.LENGTH_LONG).show() }
                 }
@@ -694,6 +854,137 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
         when (action) {
             GatedAction.EXPORT -> export()
             GatedAction.ERASE -> clearWallet()
+            // The PIN could have been removed since the confirmations.
+            GatedAction.HIDE_ON ->
+                if (prefsUtil.isPinConfigured()) confirmClosing(true)
+                else showHideNeedsPin(R.string.hide_as_tasks_pin_required_message)
+            GatedAction.HIDE_OFF -> confirmClosing(false)
+        }
+    }
+
+    /**
+     * Turning Hide as Tasks on: the full confirmation with a 5-second
+     * countdown on Continue, then a final confirm that repeats the gesture,
+     * then the User PIN, then the switch. With no User PIN set it stops
+     * at a dialog that says to set one first, and nothing changes.
+     */
+    private fun confirmHide() {
+        if (!prefsUtil.isPinConfigured()) {
+            showHideNeedsPin(R.string.hide_as_tasks_pin_required_message)
+            return
+        }
+        val pinLine = getString(R.string.hide_as_tasks_pin_set)
+        val dialog = MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.hide_as_tasks_confirm_title)
+            .setMessage(
+                getString(R.string.hide_as_tasks_confirm_message, pinLine, requireContext().packageName)
+            )
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.hide_as_tasks_continue) { _, _ -> confirmHideFinal() }
+            .create()
+        dialog.setOnShowListener { startHideCountdown(dialog) }
+        dialog.setOnDismissListener { cancelHideCountdown() }
+        dialog.show()
+    }
+
+    /** Hide as Tasks and the User PIN go together; this says why nothing changed. */
+    private fun showHideNeedsPin(message: Int) {
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.hide_as_tasks_pin_required_title)
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
+    private fun startHideCountdown(dialog: AlertDialog) {
+        val button = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        var left = (HIDE_COUNTDOWN_MS / 1_000).toInt()
+        button.isEnabled = false
+        button.text = getString(R.string.hide_as_tasks_continue_countdown, left)
+        cancelHideCountdown()
+        val tick = object : Runnable {
+            override fun run() {
+                left--
+                if (left > 0) {
+                    button.text = getString(R.string.hide_as_tasks_continue_countdown, left)
+                    countdownHandler.postDelayed(this, 1_000)
+                } else {
+                    hideCountdown = null
+                    button.text = getString(R.string.hide_as_tasks_continue)
+                    button.isEnabled = true
+                }
+            }
+        }
+        hideCountdown = tick
+        countdownHandler.postDelayed(tick, 1_000)
+    }
+
+    private fun confirmHideFinal() {
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.hide_as_tasks_final_title)
+            .setMessage(R.string.hide_as_tasks_final_message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.hide_as_tasks_final_confirm) { _, _ -> requirePin(GatedAction.HIDE_ON) }
+            .show()
+    }
+
+    /**
+     * Turning it off: one short confirm, then the User PIN, then the switch.
+     * No PIN is asked when none is set (a hide from before the PIN was
+     * required), so the way back always works.
+     */
+    private fun confirmShow() {
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.show_sentinel_confirm_title)
+            .setMessage(R.string.show_sentinel_confirm_message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.show_sentinel_confirm) { _, _ -> requirePin(GatedAction.HIDE_OFF) }
+            .show()
+    }
+
+    /**
+     * The last step before the switch: a dialog that can't be dismissed says
+     * Sentinel will close. OK runs the switch and closes Sentinel's task.
+     *
+     * It comes first because the switch can end the screen under the user:
+     * when Sentinel was opened from its own icon, disabling that launcher
+     * entry makes Android 11 and later finish the whole task, with no dialog
+     * to show afterwards. Asking first ends the toggle in a known state
+     * whichever icon started it. Cancelling earlier, or never getting here,
+     * leaves the icon and the setting as they were.
+     */
+    private fun confirmClosing(hidden: Boolean) {
+        MaterialAlertDialogBuilder(requireContext())
+            .setMessage(if (hidden) R.string.disguise_closing_hidden else R.string.disguise_closing_shown)
+            .setCancelable(false)
+            .setPositiveButton(R.string.disguise_closing_ok) { _, _ -> switchAndClose(hidden) }
+            .show()
+    }
+
+    /**
+     * Runs the switch off the main thread, then closes Sentinel's whole task.
+     * If the switch fails nothing changed and Sentinel stays open. Closing the
+     * task doesn't stop Tor or end the process.
+     */
+    private fun switchAndClose(hidden: Boolean) {
+        val host = requireActivity()
+        val coordinator = disguiseCoordinatorProvider()
+        settingsScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    coordinator.setHidden(hidden)
+                } catch (e: Exception) {
+                    Timber.e(e, "Hide as Tasks: switch failed")
+                    DisguiseController.Result.FAILED
+                }
+            }
+            if (result == DisguiseController.Result.FAILED) {
+                if (isAdded) Toast.makeText(requireContext(), R.string.disguise_switch_failed, Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            if (isAdded) findPreference<CheckBoxPreference>("hideAsTasks")?.isChecked = hidden
+            // The system may already have finished the screens; closing again is harmless.
+            taskCloser(host)
         }
     }
 
@@ -748,47 +1039,90 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
     }
 
     private fun removePinCode(pin: String, lockScreenDialog: LockScreenDialog, checkBox: CheckBoxPreference) {
+        // #791: one removal check at a time, like unlockBusy and gateBusy.
+        if (removeBusy) return
+        removeBusy = true
         // #355: disable() re-derives the key (Argon2id) to verify first.
         kdfOverlay.show("Removing pin\u2026")
         val filesDir = requireContext().filesDir
         settingsScope.launch {
-            val removed = withContext(Dispatchers.IO) {
-                val ok = PinVault(prefsUtil).disable(pin, appWalletPayloads(filesDir))
-                if (ok) {
-                    accessFactory.reset()
-                    dojoUtility.store()
-                    collectionRepository.sync()
+            val removed = try {
+                withContext(Dispatchers.IO) {
+                    val ok = removePinDisabler(pin, filesDir)
+                    if (ok) {
+                        accessFactory.reset()
+                        dojoUtility.store()
+                        collectionRepository.sync()
+                    }
+                    ok
                 }
-                ok
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                // #791: a failed write must not crash the settings screen.
+                Timber.e(t, "PIN removal failed")
+                false
+            } finally {
+                kdfOverlay.dismiss()
+                removeBusy = false
             }
-            kdfOverlay.dismiss()
+            // #708: same late-result guard as #663 for the Settings gate.
+            // A result that arrives after the pad has been dismissed must
+            // not dismiss the pad or pop an unrelated back-stack entry.
+            // If the fragment is still attached, sync the row from the
+            // persisted pinEnabled value so a successful disable cannot
+            // leave "User PIN code enabled" on screen.
+            if (!isAdded) return@launch
+            val current = parentFragmentManager.findFragmentByTag(TAG_PIN_ENTER) as? LockScreenDialog
+            if (current !== lockScreenDialog || !lockScreenDialog.isAdded || lockScreenDialog.view == null || lockScreenDialog.isRemoving) {
+                checkBox.isChecked = prefsUtil.pinEnabled == true
+                return@launch
+            }
             if (removed) {
                 lockScreenDialog.dismiss()
                 checkBox.isChecked = false
+                refreshLegacySentinelNotice()
                 parentFragmentManager.popBackStack()
+            } else if (removalThrottled()) {
+                // #791: the wait refused the check, so the PIN was never
+                // judged. Show the wait instead of the wrong-PIN cross.
+                lockScreenDialog.resetPad(pinRemovalWaitMessage())
             } else {
                 lockScreenDialog.showError()
             }
         }
     }
 
+    /** #791: true while the shared wrong-PIN wait refuses PIN checks. */
+    private fun removalThrottled(): Boolean =
+        PinAttemptThrottle(PrefsPinAttemptStore(prefsUtil)).isLocked()
+
+    private fun pinRemovalWaitMessage(): String {
+        val remaining = PinAttemptThrottle(PrefsPinAttemptStore(prefsUtil)).remainingLockoutMs()
+        val seconds = (remaining + 999L) / 1000L
+        return getString(R.string.pin_throttled, seconds)
+    }
+
     private fun setPinCode(pin: String, it: CheckBoxPreference) {
         // #355: enable() derives the PIN wrap key (Argon2id).
         kdfOverlay.show("Saving pin\u2026")
         val filesDir = requireContext().filesDir
+        val legacySentinel = requireContext().openLegacySentinelDat()
         settingsScope.launch {
             val enabled = try {
                 withContext(Dispatchers.IO) {
-                    val vault = PinVault(prefsUtil)
-                    vault.enable(pin)
-                    if (!vault.upgradeExisting(appWalletPayloads(filesDir))) {
-                        throw IllegalStateException("Could not update saved payloads")
-                    }
-                    vault.markPayloadsCurrent()
+                    enablePinOnKeylessInstall(
+                        PinVault(prefsUtil),
+                        pin,
+                        appWalletPayloads(filesDir),
+                        legacySentinel,
+                    )
                     dojoUtility.store()
                     collectionRepository.sync()
                     true
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 false
             }
@@ -796,6 +1130,11 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
             if (enabled) {
                 it.isChecked = true
                 prefsUtil.pinEnabled = true
+                refreshPinSealSummary()
+                refreshLegacySentinelNotice()
+                if (PrefsPinMaterialStore(prefsUtil).isWrapUnsealed()) {
+                    Toast.makeText(context, R.string.pin_unsealed_warning, Toast.LENGTH_LONG).show()
+                }
             } else {
                 Toast.makeText(context, "Could not save PIN", Toast.LENGTH_LONG).show()
             }
@@ -1064,5 +1403,15 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
         const val TAG_PIN_GATE = "lock_screen_pin_gate"
         const val REQUEST_KEY_PIN_GATE = "lock_screen_pin_gate_result"
         const val TAG_EXPLORER_OPTIONS = "explorer_options"
+        const val HIDE_COUNTDOWN_MS = 5_000L
     }
 }
+
+/**
+ * #790: summary for the enabled PIN row. [unsealedWarning] replaces the
+ * usual text while the stored wrap is not sealed by the device keystore.
+ */
+internal fun pinEnabledSummary(store: PinMaterialStore, unsealedWarning: String): String =
+    if (store.isWrapUnsealed()) unsealedWarning else PIN_ENABLED_SUMMARY
+
+internal const val PIN_ENABLED_SUMMARY = "User PIN code enabled"

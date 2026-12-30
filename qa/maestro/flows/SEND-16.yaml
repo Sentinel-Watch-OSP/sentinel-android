@@ -20,11 +20,14 @@ properties:
 - tapOn: { id: "pubKeySelector" }
 - waitForAnimationToEnd: { timeout: 3000 }
 - runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: SEND-16-dropdown, optional: true } } ] }
-- tapOn:
-    text: "^(?!${output.k1}$).+"
-    below: { id: "pubKeySelector" }
-    label: "Pick the other key"
+# The open popup overlays the form: "Total available amount" sits under the popup's first row, so a bare
+# "not k1, below pubKeySelector" regex hit that label and its centre re-selected k1. Anchor on k1's own
+# popup row (the only k1 text below the selector) and take its sibling in the popup ListView.
+- tapOn: { text: "^(?!${output.k1}$).+", childOf: { containsChild: { text: "${output.k1}", below: { id: "pubKeySelector" } } }, label: "Pick the other key (sibling row of k1 in the popup list)" }
 - waitForAnimationToEnd: { timeout: 3000 }
+- copyTextFrom: { id: "pubKeySelector" }
+- evalScript: { script: "${output.k2 = maestro.copiedText}", label: "key 2" }
+- assertTrue: { condition: "${output.k1 !== output.k2}", label: "The From key changed" }
 - copyTextFrom: { id: "totalBTC" }
 - evalScript: { script: "${output.t2 = maestro.copiedText}", label: "available key 2" }
 - assertTrue: { condition: "${output.t1 !== output.t2}", label: "Balance switched with the key" }

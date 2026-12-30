@@ -15,7 +15,7 @@ class StaleBalanceRenderTest {
     @Test
     fun `resume rebinds values instead of leaving the last paint on screen`() {
         val home = source("app/src/main/java/com/samourai/sentinel/ui/home/HomeActivity.kt")
-        val resume = home.substringAfter("override fun onResume()").substringBefore("private fun setUp()")
+        val resume = home.substringAfter("override fun onAdmittedResume()").substringBefore("private fun setUp()")
         assertTrue(resume.contains("applyBalanceDisplayMode()"))
         assertTrue(resume.contains("collectionsAdapter.notifyDataSetChanged()"))
         assertFalse(resume.contains("exchangeRateTxt.visibility"))

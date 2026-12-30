@@ -1,6 +1,7 @@
 package com.samourai.sentinel.helpers
 
 import com.samourai.sentinel.util.ImportLimits
+import com.samourai.wallet.util.StrictJsonScreen
 import okhttp3.ResponseBody
 import org.json.JSONArray
 import org.json.JSONException
@@ -27,7 +28,8 @@ enum class JsonSource {
  * [StackOverflowError] and rethrows [JSONException]. A test that accepts
  * any [JSONException] therefore passes on code that crashes a device.
  *
- * [screen] is one iterative pass. It accepts only strict RFC 8259: no
+ * [screen] is one iterative pass ([StrictJsonScreen] in extlibj, shared
+ * with the library's own parse sites since #575). It accepts only strict RFC 8259: no
  * comments, no single quotes, no bare words other than true, false and
  * null, no '=' or ';', no closer at depth 0, no unclosed value, and no
  * trailing text. Android's parser accepts all of those, and a comment
@@ -54,11 +56,21 @@ object SafeJson {
     const val MAX_JSON_DEPTH = 32
 
     /**
-     * Largest character count [screen] will walk. This matches the
-     * largest routed body ([WALLET_MAX_BYTES], and the previous-transaction
-     * envelope). Smaller endpoints use their own socket caps.
+     * Default character count [screen] will walk. This matches the
+     * previous-transaction envelope. `/wallet` and `/txs` bodies opt into
+     * [WALLET_MAX_BYTES] with `maxChars`; smaller endpoints use their own
+     * socket caps.
      */
     const val MAX_JSON_BYTES = 1_000_000
+
+    /**
+     * Largest character count a caller may opt into with `maxChars`.
+     * It is the paste/scan backup intake cap ([ImportLimits.BACKUP_MAX_BYTES]),
+     * so a valid backup that intake admits is never refused here by a
+     * smaller silent cap. Depth and value caps still apply at any size.
+     * Every other caller keeps [MAX_JSON_BYTES].
+     */
+    const val LOCAL_BACKUP_MAX_BYTES = ImportLimits.BACKUP_MAX_BYTES
 
     /**
      * Login, refresh, and the pairing POST. A real authorization body
@@ -76,10 +88,30 @@ object SafeJson {
     const val SMALL_BODY_MAX_BYTES = 64 * 1024
 
     /**
-     * One `/wallet` page: the newest transactions plus unspent outputs.
-     * A page over this fails that pub instead of being parsed.
+     * One `/wallet` page: the newest transactions plus unspent outputs,
+     * and one `/txs` page. A page over this fails that pub instead of
+     * being parsed.
+     *
+     * #575: 1,000,000 bytes refused wallets with roughly 2,400 or more
+     * unspent outputs (an unspent output is about 400 bytes on the wire)
+     * with "Dojo reply too large". Dojo's `/wallet` returns every unspent
+     * output in one answer and has no page parameter, so the request
+     * cannot be paged; the cap is doubled instead, to about 5,000
+     * unspent outputs. Bodies this size are parsed with
+     * [WALLET_MAX_VALUES], not [MAX_JSON_VALUES].
      */
-    const val WALLET_MAX_BYTES = 1_000_000
+    const val WALLET_MAX_BYTES = 2 * 1024 * 1024
+
+    /**
+     * Value cap for a `/wallet` or `/txs` body (keys count). An unspent
+     * output is about 23 values, so a full [WALLET_MAX_BYTES] page of them
+     * is about 120,000, plus 50 transactions. Twice the default cap; still
+     * a fifth of the empty-object list that fits in [WALLET_MAX_BYTES].
+     */
+    const val WALLET_MAX_VALUES = 400_000
+
+    /** Largest value cap a caller may opt into with `maxValues`. */
+    const val MAX_OPT_IN_VALUES = WALLET_MAX_VALUES
 
     /** One esplora-shaped transaction (`/tx/{txid}`). */
     const val TX_MAX_BYTES = 512 * 1024
@@ -104,8 +136,13 @@ object SafeJson {
     const val SECOND_BOM_MESSAGE = "JSON has a second byte order mark"
     const val PARSER_OVERFLOW = "JSON parser overflowed its stack"
 
-    fun parseObject(text: String, source: JsonSource = JsonSource.NETWORK): JSONObject {
-        val body = screen(text, source)
+    fun parseObject(
+        text: String,
+        source: JsonSource = JsonSource.NETWORK,
+        maxChars: Int = MAX_JSON_BYTES,
+        maxValues: Int = MAX_JSON_VALUES,
+    ): JSONObject {
+        val body = screen(text, source, maxChars, maxValues)
         try {
             return JSONObject(body)
         } catch (overflow: StackOverflowError) {
@@ -113,8 +150,13 @@ object SafeJson {
         }
     }
 
-    fun parseArray(text: String, source: JsonSource = JsonSource.NETWORK): JSONArray {
-        val body = screen(text, source)
+    fun parseArray(
+        text: String,
+        source: JsonSource = JsonSource.NETWORK,
+        maxChars: Int = MAX_JSON_BYTES,
+        maxValues: Int = MAX_JSON_VALUES,
+    ): JSONArray {
+        val body = screen(text, source, maxChars, maxValues)
         try {
             return JSONArray(body)
         } catch (overflow: StackOverflowError) {
@@ -129,9 +171,23 @@ object SafeJson {
      * by a quote ends it, and `\u0022` is a character inside the
      * string rather than a closer.
      */
-    internal fun screen(text: String, source: JsonSource): String {
-        if (text.length > MAX_JSON_BYTES) {
-            throw UnsafeJsonException(SIZE_MESSAGE)
+    internal fun screen(
+        text: String,
+        source: JsonSource,
+        maxChars: Int = MAX_JSON_BYTES,
+        maxValues: Int = MAX_JSON_VALUES,
+    ): String {
+        require(maxChars in 1..LOCAL_BACKUP_MAX_BYTES) {
+            "maxChars must be in 1..$LOCAL_BACKUP_MAX_BYTES"
+        }
+        require(maxValues in 1..MAX_OPT_IN_VALUES) {
+            "maxValues must be in 1..$MAX_OPT_IN_VALUES"
+        }
+        if (text.length > maxChars) {
+            throw UnsafeJsonException(
+                if (maxChars == MAX_JSON_BYTES) SIZE_MESSAGE
+                else "JSON is longer than $maxChars characters",
+            )
         }
         val body = when (source) {
             JsonSource.NETWORK -> {
@@ -142,7 +198,24 @@ object SafeJson {
             }
             JsonSource.LOCAL -> stripOneLeadingBom(text)
         }
-        StrictJson(body).check()
+        try {
+            StrictJsonScreen.check(body, maxChars, MAX_JSON_DEPTH, maxValues)
+        } catch (refused: StrictJsonScreen.Rejected) {
+            // No cause: the refusal happened before any parser ran.
+            throw UnsafeJsonException(
+                when (refused.reason) {
+                    StrictJsonScreen.Reason.DEPTH -> DEPTH_MESSAGE
+                    StrictJsonScreen.Reason.VALUES ->
+                        if (maxValues == MAX_JSON_VALUES) VALUES_MESSAGE
+                        else "JSON has more than $maxValues values"
+                    StrictJsonScreen.Reason.SIZE ->
+                        if (maxChars == MAX_JSON_BYTES) SIZE_MESSAGE
+                        else "JSON is longer than $maxChars characters"
+                    StrictJsonScreen.Reason.SYNTAX,
+                    StrictJsonScreen.Reason.PARSER_OVERFLOW -> SYNTAX_MESSAGE
+                },
+            )
+        }
         return body
     }
 
@@ -154,213 +227,7 @@ object SafeJson {
         }
         return rest
     }
-
-    /**
-     * One value, then nothing but whitespace. Containers are an explicit
-     * stack so a 10,000-deep document cannot overflow this pass.
-     */
-    private class StrictJson(private val text: String) {
-        private var i = 0
-        private var values = 0
-        private val stack = ArrayDeque<Frame>()
-
-        fun check() {
-            var started = false
-            var need = Need.VALUE
-            while (true) {
-                skipWs()
-                if (i >= text.length) {
-                    if (started && need == Need.AFTER && stack.isEmpty()) return
-                    syntax()
-                }
-                val c = text[i]
-                when (need) {
-                    Need.VALUE, Need.VALUE_OR_END -> {
-                        if (need == Need.VALUE_OR_END && c == ']') {
-                            i++
-                            close(Frame.ARRAY)
-                            need = Need.AFTER
-                            continue
-                        }
-                        if (c == '}' || c == ']') syntax()
-                        started = true
-                        when (c) {
-                            '{' -> {
-                                open(Frame.OBJECT)
-                                need = Need.KEY_OR_END
-                            }
-                            '[' -> {
-                                open(Frame.ARRAY)
-                                need = Need.VALUE_OR_END
-                            }
-                            '"' -> {
-                                string()
-                                count()
-                                need = Need.AFTER
-                            }
-                            else -> {
-                                literal()
-                                count()
-                                need = Need.AFTER
-                            }
-                        }
-                    }
-                    Need.KEY_OR_END, Need.KEY -> {
-                        if (need == Need.KEY_OR_END && c == '}') {
-                            i++
-                            close(Frame.OBJECT)
-                            need = Need.AFTER
-                            continue
-                        }
-                        if (c != '"') syntax()
-                        string()
-                        count()
-                        need = Need.COLON
-                    }
-                    Need.COLON -> {
-                        if (c != ':') syntax()
-                        i++
-                        need = Need.VALUE
-                    }
-                    Need.AFTER -> {
-                        if (stack.isEmpty()) syntax()
-                        when (stack.last()) {
-                            Frame.ARRAY -> when (c) {
-                                ']' -> {
-                                    i++
-                                    close(Frame.ARRAY)
-                                }
-                                ',' -> {
-                                    i++
-                                    need = Need.VALUE
-                                }
-                                else -> syntax()
-                            }
-                            Frame.OBJECT -> when (c) {
-                                '}' -> {
-                                    i++
-                                    close(Frame.OBJECT)
-                                }
-                                ',' -> {
-                                    i++
-                                    need = Need.KEY
-                                }
-                                else -> syntax()
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        private fun open(frame: Frame) {
-            if (stack.size + 1 > MAX_JSON_DEPTH) {
-                throw UnsafeJsonException(DEPTH_MESSAGE)
-            }
-            i++
-            count()
-            stack.addLast(frame)
-        }
-
-        private fun close(expected: Frame) {
-            if (stack.isEmpty() || stack.removeLast() != expected) syntax()
-        }
-
-        private fun count() {
-            values++
-            if (values > MAX_JSON_VALUES) {
-                throw UnsafeJsonException(VALUES_MESSAGE)
-            }
-        }
-
-        private fun string() {
-            if (i >= text.length || text[i] != '"') syntax()
-            i++
-            while (i < text.length) {
-                val c = text[i++]
-                when {
-                    c == '"' -> return
-                    c == '\\' -> escape()
-                    c < ' ' -> syntax()
-                }
-            }
-            syntax()
-        }
-
-        private fun escape() {
-            if (i >= text.length) syntax()
-            when (val c = text[i++]) {
-                '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> Unit
-                'u' -> {
-                    repeat(4) {
-                        if (i >= text.length || text[i] !in HEX) syntax()
-                        i++
-                    }
-                }
-                else -> syntax()
-            }
-        }
-
-        private fun literal() {
-            val c = text[i]
-            if (c == '-' || c.isAsciiDigit()) {
-                number()
-                return
-            }
-            if (!c.isLetter()) syntax()
-            val start = i
-            while (i < text.length && text[i].isLetter()) i++
-            when (text.substring(start, i)) {
-                "true", "false", "null" -> Unit
-                else -> syntax()
-            }
-        }
-
-        private fun number() {
-            if (text[i] == '-') {
-                i++
-                if (i >= text.length || !text[i].isAsciiDigit()) syntax()
-            }
-            if (i >= text.length || !text[i].isAsciiDigit()) syntax()
-            if (text[i] == '0') {
-                i++
-                if (i < text.length && text[i].isAsciiDigit()) syntax()
-            } else {
-                while (i < text.length && text[i].isAsciiDigit()) i++
-            }
-            if (i < text.length && text[i] == '.') {
-                i++
-                if (i >= text.length || !text[i].isAsciiDigit()) syntax()
-                while (i < text.length && text[i].isAsciiDigit()) i++
-            }
-            if (i < text.length && (text[i] == 'e' || text[i] == 'E')) {
-                i++
-                if (i < text.length && (text[i] == '+' || text[i] == '-')) i++
-                if (i >= text.length || !text[i].isAsciiDigit()) syntax()
-                while (i < text.length && text[i].isAsciiDigit()) i++
-            }
-        }
-
-        private fun skipWs() {
-            while (i < text.length && text[i].isJsonWs()) i++
-        }
-
-        private fun syntax(): Nothing = throw UnsafeJsonException(SYNTAX_MESSAGE)
-
-        private enum class Frame { OBJECT, ARRAY }
-
-        private enum class Need { VALUE, VALUE_OR_END, KEY, KEY_OR_END, COLON, AFTER }
-
-        private companion object {
-            val HEX = "0123456789abcdefABCDEF".toSet()
-        }
-    }
 }
-
-private fun Char.isJsonWs(): Boolean = this == ' ' || this == '\t' || this == '\n' || this == '\r'
-
-/** RFC 8259 digits. [Char.isDigit] is true for Arabic-Indic digits too. */
-private fun Char.isAsciiDigit(): Boolean = this in '0'..'9'
 
 /**
  * Reads at most [maxBytes] and decodes them as UTF-8. Byte

@@ -1,7 +1,11 @@
 # Enter the app PIN on the (possibly scrambled) lock screen, if it is showing.
 # The PIN comes from env var MAESTRO_SENTINEL_PIN (run.sh sources it from a chmod-600 file).
-# Every step carries a `label`, so the console and JUnit report never show a digit. Maestro's
-# own debug logs DO record evaluated selectors and env vars, so run.sh scrubs them (scripts/scrub.py).
+# Taps are Maestro-native: copyTextFrom id t[a-j], map digits to those ids, tap, then tconfirm.
+# Do not use the helper /pin/enter here - uiautomator dump conflicts with Maestro.
+# This subflow is the single (lock-screen) pad; the stacked confirm pad uses index 1
+# in enter_pin() from the generator. Every step has a label so the console and JUnit
+# report never show a digit. Maestro debug logs still record evaluated selectors;
+# run.sh scrubs them (scripts/scrub.py).
 appId: ${APP_ID}
 ---
 - runFlow:
@@ -9,25 +13,152 @@ appId: ${APP_ID}
       visible:
         id: "lockScreenText"
     commands:
+      - copyTextFrom:
+          id: "ta"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key ta"
       - evalScript:
-          script: ${output.pinIdx = 0; output.pinLen = String(MAESTRO_SENTINEL_PIN).length}
-          label: "Prepare PIN entry"
-      - repeat:
-          times: ${output.pinLen}
+          script: "${output.pk_a = maestro.copiedText}"
+          label: "Store label of ta"
+      - copyTextFrom:
+          id: "tb"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key tb"
+      - evalScript:
+          script: "${output.pk_b = maestro.copiedText}"
+          label: "Store label of tb"
+      - copyTextFrom:
+          id: "tc"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key tc"
+      - evalScript:
+          script: "${output.pk_c = maestro.copiedText}"
+          label: "Store label of tc"
+      - copyTextFrom:
+          id: "td"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key td"
+      - evalScript:
+          script: "${output.pk_d = maestro.copiedText}"
+          label: "Store label of td"
+      - copyTextFrom:
+          id: "te"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key te"
+      - evalScript:
+          script: "${output.pk_e = maestro.copiedText}"
+          label: "Store label of te"
+      - copyTextFrom:
+          id: "tf"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key tf"
+      - evalScript:
+          script: "${output.pk_f = maestro.copiedText}"
+          label: "Store label of tf"
+      - copyTextFrom:
+          id: "tg"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key tg"
+      - evalScript:
+          script: "${output.pk_g = maestro.copiedText}"
+          label: "Store label of tg"
+      - copyTextFrom:
+          id: "th"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key th"
+      - evalScript:
+          script: "${output.pk_h = maestro.copiedText}"
+          label: "Store label of th"
+      - copyTextFrom:
+          id: "ti"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key ti"
+      - evalScript:
+          script: "${output.pk_i = maestro.copiedText}"
+          label: "Store label of ti"
+      - copyTextFrom:
+          id: "tj"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key tj"
+      - evalScript:
+          script: "${output.pk_j = maestro.copiedText}"
+          label: "Store label of tj"
+      - runScript:
+          file: ../scripts/js/pin_map.js
+          env:
+            PIN: "${MAESTRO_SENTINEL_PIN}"
+          label: "Map PIN digits to visible pad keys (ids only)"
+      - assertTrue:
+          condition: ${output.pinMapOk}
+          label: "Visible pad layout mapped for the expected length"
+      - runFlow:
+          when:
+            true: ${output.pinLen > 0}
           commands:
             - tapOn:
-                id: "t[a-j]"
-                text: ${String(MAESTRO_SENTINEL_PIN).charAt(output.pinIdx)}
-                label: "Tap PIN key"
-            - evalScript:
-                script: ${output.pinIdx = output.pinIdx + 1}
-                label: "Next PIN key"
+                id: "${output.pinKey0}"
+                below: { id: "lockScreenText" }
+                label: "Tap PIN position 1 on the visible pad"
+      - runFlow:
+          when:
+            true: ${output.pinLen > 1}
+          commands:
+            - tapOn:
+                id: "${output.pinKey1}"
+                below: { id: "lockScreenText" }
+                label: "Tap PIN position 2 on the visible pad"
+      - runFlow:
+          when:
+            true: ${output.pinLen > 2}
+          commands:
+            - tapOn:
+                id: "${output.pinKey2}"
+                below: { id: "lockScreenText" }
+                label: "Tap PIN position 3 on the visible pad"
+      - runFlow:
+          when:
+            true: ${output.pinLen > 3}
+          commands:
+            - tapOn:
+                id: "${output.pinKey3}"
+                below: { id: "lockScreenText" }
+                label: "Tap PIN position 4 on the visible pad"
+      - runFlow:
+          when:
+            true: ${output.pinLen > 4}
+          commands:
+            - tapOn:
+                id: "${output.pinKey4}"
+                below: { id: "lockScreenText" }
+                label: "Tap PIN position 5 on the visible pad"
+      - runFlow:
+          when:
+            true: ${output.pinLen > 5}
+          commands:
+            - tapOn:
+                id: "${output.pinKey5}"
+                below: { id: "lockScreenText" }
+                label: "Tap PIN position 6 on the visible pad"
+      - runFlow:
+          when:
+            true: ${output.pinLen > 6}
+          commands:
+            - tapOn:
+                id: "${output.pinKey6}"
+                below: { id: "lockScreenText" }
+                label: "Tap PIN position 7 on the visible pad"
+      - runFlow:
+          when:
+            true: ${output.pinLen > 7}
+          commands:
+            - tapOn:
+                id: "${output.pinKey7}"
+                below: { id: "lockScreenText" }
+                label: "Tap PIN position 8 on the visible pad"
       - tapOn:
           id: "tconfirm"
-          label: "Confirm PIN"
-      - evalScript:
-          script: ${output.pinIdx = 0}
-          label: "Clear PIN state"
+          below: { id: "lockScreenText" }
+          label: "Confirm on the visible pad"
       - runScript:
           file: ../scripts/js/stamp.js
           env: { STAMP_OP: "set", STAMP: "pin" }
@@ -35,7 +166,7 @@ appId: ${APP_ID}
       - extendedWaitUntil:
           visible:
             id: ".*(fab|aerr_wait|toolbarToolsScreen|Navigate up)"
-          timeout: 90000
+          timeout: 15000
           label: "Wait for the app behind the PIN (or the known ANR dialog)"
           optional: true
       - runFlow: dismiss_anr.yaml

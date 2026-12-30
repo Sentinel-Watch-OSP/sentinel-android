@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ draws its own starting window with the app icon unless
+     the theme names a splash icon. Both Tasks screens use the generic
+     tasks icon, so the Sentinel icon never shows there. -->
+<resources>
+
+    <style name="Theme.Tasks" parent="Base.Theme.Tasks">
+        <item name="android:windowSplashScreenBackground">@color/tasks_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_tasks_icon_foreground</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/tasks_icon_background</item>
+    </style>
+
+    <style name="Theme.TasksEntry" parent="Base.Theme.TasksEntry">
+        <item name="android:windowSplashScreenBackground">@color/tasks_entry_window</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_tasks_icon_foreground</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/tasks_icon_background</item>
+    </style>
+
+</resources>

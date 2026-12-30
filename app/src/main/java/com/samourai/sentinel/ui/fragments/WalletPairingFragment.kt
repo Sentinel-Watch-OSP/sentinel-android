@@ -33,6 +33,7 @@ import com.samourai.sentinel.ui.utils.PairingWordsAsset
 import com.samourai.sentinel.ui.utils.enablePasteAction
 import com.samourai.sentinel.ui.utils.enableRevealToggle
 import com.samourai.sentinel.ui.views.GenericBottomSheet
+import com.samourai.sentinel.ui.views.refuseObscuredTouches
 import com.samourai.sentinel.util.ExportImportUtil
 import com.samourai.sentinel.util.PairingWords
 import com.samourai.sentinel.util.pairingImportUserMessage
@@ -226,6 +227,7 @@ class PasswordFragment : Fragment() {
         suggestions = view.findViewById(R.id.pairingPasswordSuggestions)
         progress = view.findViewById(R.id.pairingPasswordProgress)
         decryptBtn = view.findViewById(R.id.pairingPasswordDecryptBtn)
+        decryptBtn?.refuseObscuredTouches()
         val input = input ?: return
 
         // No length cap (#282): the old 34-char LengthFilter dropped input

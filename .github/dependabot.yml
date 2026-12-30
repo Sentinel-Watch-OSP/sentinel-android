@@ -1,0 +1,49 @@
+# #557: Dependabot keeps the pinned GitHub Actions and the Gradle
+# dependencies current. Updates to .github/workflows/** open PRs that
+# re-pin the # pinned SHA refs (actions/upload-artifact@v7.0.2 -> new SHA),
+# so the pins introduced by #557 do not rot.
+
+version: 2
+
+updates:
+  # Gradle: app + the bundled library modules (bitcoinj, extlibj,
+  # boltzmann-java, hummingbird-android, xmanager-protocol).
+  # #573: these PRs do not update gradle/verification-metadata.xml or
+  # app/gradle.lockfile, so CI fails until someone runs
+  # scripts/update-dependency-verification.sh on the branch and pushes the
+  # reviewed result (README.md, "Dependency verification").
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      timezone: "UTC"
+    open-pull-requests-limit: 10
+    labels:
+      - "chore"
+    commit-message:
+      prefix: "chore"
+      prefix-development: "chore"
+    groups:
+      # Patch and minor updates land together; a major bump stays its own PR
+      # so it gets a review with the migration notes.
+      gradle-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # GitHub Actions: every workflow under .github/workflows.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      timezone: "UTC"
+    open-pull-requests-limit: 10
+    labels:
+      - "chore"
+    commit-message:
+      prefix: "chore"
+      prefix-development: "chore"

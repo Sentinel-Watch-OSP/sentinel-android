@@ -15,7 +15,7 @@ properties:
 - tapOn: { id: "collection_details_transaction_edit_option" }
 - extendedWaitUntil: { visible: { id: "collectionEdiText", text: "MaestroT" }, timeout: 20000 }
 - tapOn: { id: "collectionEdiText" }
-- eraseText: 40
+- runScript: { file: ../scripts/js/field_clear.js, label: "clear collection name (cursor at start)" }
 - inputText: "MaestroT-LONG-0123456789012345678901234567890123456789012345678901234567890123456789012345678901"
 - tapOn: { id: "saveCollectionMenuItem" }
 - waitForAnimationToEnd: { timeout: 5000 }
@@ -27,7 +27,7 @@ properties:
 - tapOn: { id: "collection_details_transaction_edit_option" }
 - extendedWaitUntil: { visible: { id: "collectionEdiText" }, timeout: 20000 }
 - tapOn: { id: "collectionEdiText" }
-- eraseText: 120
+- runScript: { file: ../scripts/js/field_clear.js, label: "clear collection name (cursor at start)" }
 - inputText: "MaestroT"
 - tapOn: { id: "saveCollectionMenuItem" }
 - waitForAnimationToEnd: { timeout: 5000 }

@@ -1,5 +1,6 @@
 package com.samourai.sentinel.ui.broadcast
 
+import com.samourai.sentinel.ui.isHostSessionLocked
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -25,16 +26,21 @@ import com.invertedx.hummingbird.QRScanner
 import com.samourai.sentinel.R
 import com.samourai.sentinel.api.ApiService
 import com.samourai.sentinel.core.SentinelState
+import com.samourai.sentinel.data.repository.LabelRepository
 import com.samourai.sentinel.databinding.LayoutBroadcastBottomSheetBinding
 import com.samourai.sentinel.ui.SentinelActivity
+import com.samourai.sentinel.ui.collectionDetails.send.PendingDestinationLabel
 import com.samourai.sentinel.ui.utils.AndroidUtil
 import com.samourai.sentinel.ui.utils.PermissionResult
 import com.samourai.sentinel.ui.utils.permissionResultOf
 import com.samourai.sentinel.ui.utils.shouldAdmitScan
 import com.samourai.sentinel.ui.utils.startDocumentPickerForResult
 import com.samourai.sentinel.ui.views.SuccessfulBottomSheet
+import com.samourai.sentinel.ui.views.acquireHideUntrustedOverlays
+import com.samourai.sentinel.ui.views.refuseObscuredTouches
 import com.samourai.sentinel.util.ImportLimits
 import com.samourai.sentinel.util.ImportTooLargeException
+import com.samourai.sentinel.util.dataBaseScope
 import com.samourai.wallet.psbt.PSBT
 import com.sparrowwallet.hummingbird.registry.CryptoPSBT
 import com.sparrowwallet.hummingbird.registry.RegistryType
@@ -98,6 +104,12 @@ class BroadcastTx : SentinelActivity() {
 
     private val model: BroadcastVm by viewModels()
     private var hash = ""
+
+    // #729: what the validated transaction pays, kept next to [hash] so
+    // a successful broadcast can store the label typed for its payee.
+    @Volatile
+    private var outputScripts: List<ByteArray> = emptyList()
+    private val labelRepository: LabelRepository by inject(LabelRepository::class.java)
     private lateinit var binding: LayoutBroadcastBottomSheetBinding
 
     // #247/#232: the shared scan-gate state, same names as the #245
@@ -121,6 +133,10 @@ class BroadcastTx : SentinelActivity() {
         binding = LayoutBroadcastBottomSheetBinding.inflate(layoutInflater)
         val view = binding.root
         setContentView(view)
+        // #565: the broadcast confirm is on this Activity window, not a
+        // hardened sheet.
+        window.acquireHideUntrustedOverlays(this)
+        binding.broadCastTransactionBtn.refuseObscuredTouches()
 
         window.statusBarColor = ContextCompat.getColor(this, R.color.v3_background)
         binding.materialToolbar.setNavigationOnClickListener {
@@ -201,8 +217,20 @@ class BroadcastTx : SentinelActivity() {
             model.broadCast().invokeOnCompletion {
                 model.viewModelScope.launch(Dispatchers.Main) {
                     showLoading(false)
-                    if (it == null) {
+                    // The list update lives in BroadcastCompletion so a
+                    // failed push cannot record, and so an already-known
+                    // or timed-out push can record without committing a
+                    // label or showing the success sheet.
+                    val outcome = BroadcastCompletion.onFinished(it, outputScripts)
+                    if (outcome.commitLabelAndShowSuccess) {
                         onBroadcastSuccess?.invoke(hash)
+                        // #729 (#644 follow-up): the node accepted the
+                        // transaction - the one point a compose label is
+                        // finalized. Written only when this transaction
+                        // pays the address the open review labelled.
+                        PendingDestinationLabel.commitOnBroadcast(
+                            outputScripts, dataBaseScope, labelRepository,
+                        )
                         val bottomSheet = SuccessfulBottomSheet.newInstance("Broadcast Successful", hash)
                         bottomSheet.show(supportFragmentManager, bottomSheet.tag)
                         binding.hexTextView.text = ""
@@ -211,10 +239,20 @@ class BroadcastTx : SentinelActivity() {
                         // #129: genuine scope teardown, not a broadcast failure -
                         // nothing to report. Pre-de-laundering this arrived as the
                         // laundered cause and toasted "Unable to broadcast".
-                    } else {
+                    } else if (it != null) {
+                        // #768: fixed sentence only - the raw server
+                        // error text is never echoed into the UI.
+                        // logBroadcastFailure uses debug priority so
+                        // a release build does not write it to the
+                        // crash dump.
+                        logBroadcastFailure(it)
                         Toast.makeText(
                                 applicationContext,
-                                "Unable to broadcast ${it.message}",
+                                BroadcastCompletion.failureToastMessage(
+                                    outcome,
+                                    getString(R.string.broadcast_may_already_be_on_the_network),
+                                    getString(R.string.broadcast_unable_to_send),
+                                ),
                                 Toast.LENGTH_LONG
                         ).show()
                     }
@@ -262,6 +300,7 @@ class BroadcastTx : SentinelActivity() {
         try {
             val transaction = Transaction(SentinelState.getNetworkParam(), decoded)
             hash = transaction.hashAsString
+            outputScripts = transaction.outputs.map { it.scriptBytes }
             withContext(Dispatchers.Main) {
                 disableAllButtons(true)
                 binding.hexTextView.text = hex
@@ -450,6 +489,7 @@ class ScanTxFragment : BottomSheetDialogFragment() {
 
     override fun onResume() {
         super.onResume()
+        if (isHostSessionLocked()) return
         if (AndroidUtil.isPermissionGranted(Manifest.permission.CAMERA, appContext)) {
             mCodeScanner.startScanner()
         }

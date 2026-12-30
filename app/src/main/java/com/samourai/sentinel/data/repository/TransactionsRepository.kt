@@ -26,12 +26,19 @@ import com.samourai.sentinel.data.whirlpool.WhirlpoolTxAdapter
 import com.samourai.sentinel.data.whirlpool.WhirlpoolTxView
 import com.samourai.sentinel.data.whirlpool.WhirlpoolLabelSink
 import com.samourai.sentinel.helpers.SafeJson
-import com.samourai.sentinel.helpers.fromJSON
+import com.samourai.sentinel.helpers.fromUntrustedJson
 import com.samourai.sentinel.ui.utils.logThreadInfo
 import com.samourai.sentinel.ui.utils.PrefsUtil
 import com.samourai.wallet.util.XPUB
 import com.samourai.sentinel.util.UtxoMetaUtil
 import com.samourai.sentinel.util.apiScope
+import com.samourai.sentinel.ui.dojo.gapprobe.FoundBeyondStore
+import com.samourai.sentinel.ui.dojo.gapprobe.FoundMerge
+import com.samourai.sentinel.ui.dojo.gapprobe.FoundReadHealth
+import com.samourai.sentinel.ui.dojo.gapprobe.GapProbeConfig
+import com.samourai.sentinel.ui.dojo.gapprobe.dojoCovers
+import com.samourai.sentinel.ui.dojo.gapprobe.foundMerge
+import com.samourai.sentinel.ui.dojo.gapprobe.mergeTxs
 import kotlin.jvm.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
@@ -168,6 +175,73 @@ class TransactionsRepository {
         txDao.countForCollection(collectionId)
 
     /**
+     * Gap probe: the found addresses of [pub] that the Dojo's own reply
+     * for it ([dojo]) doesn't cover yet, read with `/wallet?active=` and
+     * shaped like the account's own data. Entries the Dojo now covers are
+     * retired here. Null when there is nothing to read.
+     */
+    private suspend fun foundMergeFor(collectionId: String, pub: PubKeyModel, dojo: WalletResponse): FoundMerge? {
+        if (pub.type == AddressTypes.ADDRESS) return null
+        val store = FoundBeyondStore.shared
+        val entries = try {
+            store.load()
+        } catch (e: Exception) {
+            Timber.e("found-beyond read %s", e.javaClass.simpleName)
+            return null
+        }
+        if (entries.none { it.collectionId == collectionId && it.pubKey == pub.pubKey }) {
+            FoundReadHealth.clear(collectionId, pub.pubKey)
+            return null
+        }
+        val own = dojo.addresses?.find { it.address == pub.pubKey }
+        val receiveNext = own?.accountIndex ?: pub.account_index
+        val changeNext = own?.changeIndex ?: pub.change_index
+        val live = entries.filter {
+            it.collectionId == collectionId && it.pubKey == pub.pubKey && !dojoCovers(it, receiveNext, changeNext)
+        }
+        if (live.size != entries.count { it.collectionId == collectionId && it.pubKey == pub.pubKey }) {
+            try {
+                store.update { list ->
+                    list.filterNot {
+                        it.collectionId == collectionId && it.pubKey == pub.pubKey && dojoCovers(it, receiveNext, changeNext)
+                    }
+                }
+            } catch (e: Exception) {
+                Timber.e("found-beyond retire %s", e.javaClass.simpleName)
+            }
+        }
+        if (live.isEmpty()) {
+            FoundReadHealth.clear(collectionId, pub.pubKey)
+            return null
+        }
+        // A failed read of the found addresses must not cost the account
+        // its own data: the account's reply is applied as usual and only
+        // the found part is left out, marked unavailable for the UI.
+        val replies = try {
+            live.map { it.address }.distinct().chunked(GapProbeConfig.CHUNK_SIZE).map { chunk ->
+                val res = apiService.getWalletForAddresses(chunk)
+                res.use {
+                    if (!it.isSuccessful) throw UnusableWalletResponse()
+                    val body = it.body?.string() ?: throw UnusableWalletResponse()
+                    fromUntrustedJson<WalletResponse>(
+                        body,
+                        maxChars = SafeJson.WALLET_MAX_BYTES,
+                        maxValues = SafeJson.WALLET_MAX_VALUES,
+                    ) ?: throw UnusableWalletResponse()
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e("found-beyond fetch %s", e.javaClass.simpleName)
+            FoundReadHealth.markUnavailable(collectionId, pub.pubKey)
+            return null
+        }
+        FoundReadHealth.clear(collectionId, pub.pubKey)
+        return foundMerge(pub.pubKey, live, dojo, replies)
+    }
+
+    /**
      *  Api call for wallet api
      *  using coroutines concurrent execution
      */
@@ -178,6 +252,28 @@ class TransactionsRepository {
         // Indeterminate until the tx reconcile below proves better;
         // every early return and the ApiNotConfigured arm keep it.
         var txOutcome: CollectionTxSyncResult = CollectionTxSyncResult.Indeterminate()
+        // #729: the pubs whose wallet answer was applied in this round, and
+        // whether their history walk was complete. They count as synced for
+        // Send's freshness notes only once the whole round is proven (the
+        // tx reconcile and the utxo save both done, outcome Fetched or
+        // ProvenEmpty); on every other exit they are marked unconfirmed.
+        val appliedPubs = ArrayList<Pair<String, Boolean>>()
+        var roundProven = false
+        // #769: account/change counters a /wallet answer carried this
+        // round, held until the answer's history is on disk. Applied below
+        // as a monotonic max, never a plain write; a jump past the receive
+        // gap applies at once and is announced to the user.
+        val pendingIndexes = ArrayList<Triple<String, Int, Int>>()
+        // #769: saveTx wrote the healthy pubs' history this round, so
+        // their own /wallet answers are on disk. A failed sibling pub does
+        // not undo that, which is why this is separate from roundProven.
+        var historyWritten = false
+        // #769: the counters may move. Assigned at the end of the try,
+        // after the utxo save, as `roundProven || historyWritten`: the
+        // round's proof, or the history write alone when a sibling pub
+        // failed (a partial round). A throw or an early return before
+        // that point leaves it false and nothing moves.
+        var indexesProven = false
         try {
             logThreadInfo("fetchFromServer")
             val collection = collectionRepository.findById(collectionId)
@@ -249,7 +345,11 @@ class TransactionsRepository {
                         val resString = it.string()
                         val pubKeyAssociated = collection.pubs[index]
                         val jsonObject = try {
-                            SafeJson.parseObject(resString)
+                            SafeJson.parseObject(
+                                resString,
+                                maxChars = SafeJson.WALLET_MAX_BYTES,
+                                maxValues = SafeJson.WALLET_MAX_VALUES,
+                            )
                         } catch (_: org.json.JSONException) {
                             if (res.isSuccessful) {
                                 Timber.e(
@@ -274,7 +374,11 @@ class TransactionsRepository {
                         if (!res.isSuccessful) {
                             throw UnusableWalletResponse()
                         }
-                        val response: WalletResponse = fromJSON<WalletResponse>(resString)
+                        val response: WalletResponse = fromUntrustedJson<WalletResponse>(
+                            resString,
+                            maxChars = SafeJson.WALLET_MAX_BYTES,
+                            maxValues = SafeJson.WALLET_MAX_VALUES,
+                        )
                             ?: run {
                                 Timber.e(
                                     "fetchFromServer: wallet response not usable for $collectionId " +
@@ -282,6 +386,12 @@ class TransactionsRepository {
                                 )
                                 throw UnusableWalletResponse()
                             }
+                        // Gap probe: addresses found past the Dojo's window
+                        // are read in their own request and merged into
+                        // this account. A failed read leaves them out for
+                        // this round (null) and marks them unavailable;
+                        // the account's own reply is still applied.
+                        val found = foundMergeFor(collectionId, pubKeyAssociated, response)
                         Timber.i("fetchFromServer: ${response.info.fees}")
                         if (!response.info.fees.isNullOrEmpty()) sawFeeTable = true
                         response.info.fees?.let { it1 -> feeRepository.parse(it1) }
@@ -350,7 +460,7 @@ class TransactionsRepository {
                         // queries mid-fetch (~105 spurious re-queries per
                         // round before the old wipe even ran). The computed
                         // confirmations travel inside each Tx row.
-                        val items = history.txs.map { tx ->
+                        val items = mergeTxs(history.txs, found?.txs.orEmpty()).map { tx ->
                             tx.hash = tx.hash + "-" + collectionId
                             tx.associatedPubKey = pubKeyAssociated.pubKey
                             val txBlockHeight = tx.block_height ?: 0
@@ -373,18 +483,41 @@ class TransactionsRepository {
                             }.toList()
                             utxos.addAll(list)
                         }
-                        collection.pubs[index].balance = response.wallet.final_balance
+                        found?.utxos?.forEach {
+                            it.idx = "${it.txHash}:${it.txOutputN}"
+                            it.collectionId = collectionId
+                        }
+                        found?.utxos?.let { utxos.addAll(it) }
+                        collection.pubs[index].balance =
+                            response.wallet.final_balance + (found?.extraBalanceSats ?: 0L)
                         // This pub's wallet applied. Its kept coins may be spent again.
                         PubSyncHealth.clear(pubKeyAssociated.pubKey)
+                        // #729: not marked synced yet. The round is not proven
+                        // until the reconcile below lands (see appliedPubs).
+                        appliedPubs.add(
+                            pubKeyAssociated.pubKey to (history.pagingFailed || history.hitPageCap)
+                        )
                         if (collection.pubs[index].type != AddressTypes.ADDRESS) {
                             val address =
                                 response.addresses?.find { address -> address.address == collection.pubs[index].pubKey }
                             if (address != null) {
-                                address.accountIndex?.let { accIndex ->
-                                    collection.pubs[index].account_index = accIndex
-                                }
-                                address.changeIndex?.let { changeIndex ->
-                                    collection.pubs[index].change_index = changeIndex
+                                val accIndex = address.accountIndex
+                                val changeIndex = address.changeIndex
+                                if (accIndex != null || changeIndex != null) {
+                                    // #769: staged, not written. The round
+                                    // is not proven yet (paging may fail,
+                                    // a sibling pub may fail, saveTx may
+                                    // find no collection), and an
+                                    // unproven answer must not move the
+                                    // counters Receive, Deposit and the
+                                    // change walk read.
+                                    pendingIndexes.add(
+                                        Triple(
+                                            collection.pubs[index].pubKey,
+                                            accIndex ?: collection.pubs[index].account_index,
+                                            changeIndex ?: collection.pubs[index].change_index,
+                                        )
+                                    )
                                 }
                             }
                         }
@@ -456,11 +589,18 @@ class TransactionsRepository {
                     // caught one would be counted as a pub failure and
                     // the round would keep going.
                     throw e
+                } catch (e: com.samourai.sentinel.core.access.PayloadLockedException) {
+                    // #787: the idle lock, not a failed pub. The round waits.
+                    throw e
                 } catch (e: Exception) {
                     val kind = syncFailureKind(e)
                     pubFailures.add(e)
                     failedPubKeys.add(collection.pubs[index].pubKey)
                     failedPubKinds.add(kind)
+                    // #769: a pub that failed after staging has no history
+                    // on disk for this round; its counters do not move.
+                    val failedKey = collection.pubs[index].pubKey
+                    pendingIndexes.removeAll { it.first == failedKey }
                     // Kept UTXOs for this pub stay out of send until it syncs.
                     PubSyncHealth.markFailed(collection.pubs[index].pubKey, kind)
                     // Class name only: the throwable's message can carry
@@ -546,7 +686,8 @@ class TransactionsRepository {
                 // #475: saveTx's findById null-drop was silent - a lying
                 // Success rode on it. Its Boolean now feeds the round
                 // completion gate.
-                txOutcome = if (!saveTx(newTransactions, collectionId, keepTxHashes)) {
+                historyWritten = saveTx(newTransactions, collectionId, keepTxHashes)
+                txOutcome = if (!historyWritten) {
                     Timber.e(
                         "fetchFromServer: tx history indeterminate for $collectionId: " +
                             "saveTx found no collection"
@@ -716,6 +857,18 @@ class TransactionsRepository {
                     )
                 }
             }
+            // #729: proven only when the history reconcile and the utxo
+            // save both completed and the outcome is Fetched or
+            // ProvenEmpty. Indeterminate (a partial round, a dropped
+            // collection, a save that found none, a body that was not a
+            // wallet round) never confirms anything.
+            roundProven = txOutcome is CollectionTxSyncResult.Fetched ||
+                txOutcome is CollectionTxSyncResult.ProvenEmpty
+            // #769: a partial round (a failed sibling pub) is not a proven
+            // round, but the healthy pubs' history was written, so their
+            // counters may move. Any other doubt (saveTx found no
+            // collection, a body that was not a wallet round) keeps them.
+            indexesProven = roundProven || historyWritten
             // #475: the try's value - the round's proof.
             txOutcome
         } catch (e: ApiNotConfigured) {
@@ -730,7 +883,163 @@ class TransactionsRepository {
         } catch (e: Exception) {
             Timber.e(e)
             throw e
+        } finally {
+            // #729: runs on every exit, a return, a throw or a
+            // cancellation alike. A proven round marks its pubs synced.
+            // Any other exit leaves each applied pub unconfirmed, so a
+            // pub that synced earlier cannot keep reading as current
+            // over history this round did not refresh.
+            val settledAt = System.currentTimeMillis()
+            for ((pubKey, incompleteHistory) in appliedPubs) {
+                if (roundProven) {
+                    PubSyncHealth.markSynced(pubKey, settledAt, incompleteHistory)
+                } else {
+                    PubSyncHealth.markUnconfirmed(pubKey)
+                }
+            }
+            // #769: counters move only once the answer's history is on
+            // disk (indexesProven), per pub: a failed sibling does not
+            // freeze the healthy pubs, whose counters Receive and the
+            // change walk read. Applied as a monotonic max under a lock,
+            // so a buggy or hostile answer can never walk a counter
+            // backwards past the addresses already handed out. A jump
+            // larger than the receive gap applies at once (a lagging
+            // counter would hand out used addresses) and is announced
+            // to the user, because a restore from seed only searches
+            // inside the gap.
+            if (indexesProven) {
+                applyProvenIndexes(collectionId, pendingIndexes)
+                markProvenRoundSeen(collectionId, appliedPubs.map { it.first })
+            }
         }
+    }
+
+    /**
+     * #769: moves [pending] onto the stored pubs once their history is on
+     * disk. Monotonic: each counter keeps its highest-ever value, and the
+     * read-compare-write runs under the live pub's monitor because two
+     * rounds for one collection can finish at once on that object.
+     *
+     * A proven answer applies at once, however far it is ahead. A counter
+     * that lags what the Dojo has already seen used hands out a used
+     * address, and that privacy loss cannot be undone, while an advance
+     * past the restore gap only needs a larger gap on restore. An advance
+     * of more than [INDEX_JUMP_FLAG_LIMIT] is therefore applied and then
+     * announced through [IndexJumpNotice], so the user can see it.
+     *
+     * "First fetch" is a persisted per-pub flag ([PubKeyModel.provenRoundSeen]),
+     * not a guess from the counters: a wallet that stays at its import
+     * counters and later jumps still gets the notice. The first proven round
+     * of a pub sets the flag, even when the answer carries no counters.
+     *
+     * A counter answer outside 0..[MAX_DERIVATION_INDEX] cannot be a BIP32
+     * index, so it is not applied and the refusal is announced (unless it is
+     * the pub's first proven round). An applied answer above
+     * [INDEX_SANITY_LIMIT] is announced whatever the jump, because a restore
+     * would have to search that far. Log lines name the pub's position,
+     * never its key.
+     */
+    internal fun applyProvenIndexes(collectionId: String, pending: List<Triple<String, Int, Int>>) {
+        if (pending.isEmpty()) return
+        val collection = collectionRepository.findById(collectionId) ?: return
+        var changed = false
+        var jumped = false
+        for ((pubKey, accIndex, changeIndex) in pending) {
+            // A key stored twice in one collection describes one wallet:
+            // every copy advances.
+            collection.pubs.forEachIndexed { pubPosition, pub ->
+                if (pub.pubKey != pubKey) return@forEachIndexed
+                synchronized(pub) {
+                    val firstFetch = pub.provenRoundSeen != true
+                    if (firstFetch) {
+                        pub.provenRoundSeen = true
+                        changed = true
+                    }
+                    val accountOk = accIndex in 0..MAX_DERIVATION_INDEX
+                    val changeOk = changeIndex in 0..MAX_DERIVATION_INDEX
+                    if (!accountOk || !changeOk) {
+                        if (!firstFetch) jumped = true
+                        Timber.w(
+                            "fetchFromServer: pub $pubPosition in $collectionId answered a counter " +
+                                "outside the derivation index range; not applied"
+                        )
+                    }
+                    val account = if (accountOk) maxOf(pub.account_index, accIndex) else pub.account_index
+                    val change = if (changeOk) maxOf(pub.change_index, changeIndex) else pub.change_index
+                    val bigJump = account.toLong() - pub.account_index > INDEX_JUMP_FLAG_LIMIT ||
+                        change.toLong() - pub.change_index > INDEX_JUMP_FLAG_LIMIT
+                    val farAhead = account > INDEX_SANITY_LIMIT || change > INDEX_SANITY_LIMIT
+                    if ((bigJump || farAhead) && !firstFetch) {
+                        jumped = true
+                        Timber.w(
+                            "fetchFromServer: counters of pub $pubPosition in $collectionId " +
+                                "advanced past the receive gap"
+                        )
+                    }
+                    if (account != pub.account_index) {
+                        pub.account_index = account
+                        changed = true
+                    }
+                    if (change != pub.change_index) {
+                        pub.change_index = change
+                        changed = true
+                    }
+                }
+            }
+        }
+        // Recorded before the update, so the observer the update wakes
+        // already finds the notice.
+        if (jumped) IndexJumpNotice.record(collectionId)
+        if (changed) {
+            collectionRepository.update(collection)
+        }
+    }
+
+    /**
+     * #769: records that each of [pubKeys] completed a proven round, so a
+     * later jump is announced even when the pub's answers carried no
+     * counters. Written only when a flag changes.
+     */
+    internal fun markProvenRoundSeen(collectionId: String, pubKeys: List<String>) {
+        val collection = collectionRepository.findById(collectionId) ?: return
+        var changed = false
+        for (pubKey in pubKeys) {
+            for (pub in collection.pubs) {
+                if (pub.pubKey != pubKey) continue
+                synchronized(pub) {
+                    if (pub.provenRoundSeen != true) {
+                        pub.provenRoundSeen = true
+                        changed = true
+                    }
+                }
+            }
+        }
+        if (changed) collectionRepository.update(collection)
+    }
+
+    /**
+     * #769: how far a counter may advance in one round before the user is
+     * told. The receive walk itself gives up at 100 indexes
+     * (RECEIVE_WALK_CEILING); a single round leaping further than that is
+     * not organic use. A jump of exactly this many indexes raises no
+     * notice. Every jump applies at once.
+     */
+    private companion object {
+        const val INDEX_JUMP_FLAG_LIMIT = 100
+
+        /**
+         * The highest non-hardened BIP32 index (2^31 - 1). A counter above
+         * it, or below 0, cannot name an address and is not applied.
+         */
+        const val MAX_DERIVATION_INDEX = Int.MAX_VALUE - 1
+
+        /**
+         * A counter above this is announced even when the round's advance is
+         * small. Far beyond any wallet in normal use, so an honest answer
+         * never reaches it, while a restore from seed would have to search
+         * that far to find the funds.
+         */
+        const val INDEX_SANITY_LIMIT = 1_000_000
     }
 
     /**
@@ -878,7 +1187,11 @@ class TransactionsRepository {
                     res.body?.let { it ->
                         val resString = it.string()
                         val pubKeyAssociated = collection.pubs[index]
-                        val response: WalletResponse = fromJSON<WalletResponse>(resString)!!
+                        val response: WalletResponse = fromUntrustedJson<WalletResponse>(
+                            resString,
+                            maxChars = SafeJson.WALLET_MAX_BYTES,
+                            maxValues = SafeJson.WALLET_MAX_VALUES,
+                        )!!
 
                         response.unspent_outputs?.let {
                             sawUnspentField = true
@@ -921,6 +1234,8 @@ class TransactionsRepository {
             // #103: degrade, no rethrow. The throw left the loop
             // before saveUtxos, so nothing is reconciled.
             Timber.e(e)
+        } catch (e: com.samourai.sentinel.core.access.PayloadLockedException) {
+            throw e
         } catch (e: Exception) {
             // #287: rethrow so syncCollections counts the collection
             // failed. Swallowing here was the Success banner over a

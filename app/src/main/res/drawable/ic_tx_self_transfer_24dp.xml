@@ -1,0 +1,12 @@
+<vector android:height="24dp" android:tint="#FFFFFF"
+    android:viewportHeight="24.0" android:viewportWidth="24.0"
+    android:width="24dp" xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- #729: the self-transfer marker - a payment to another of the
+         user's own imported collections. It leaves to the right like an
+         external payment, then bends down on a rounded corner (the same
+         family as the change U-turn: the money stays with the user) to
+         land in the other collection. House style matched to
+         ic_tx_payment_24dp and ic_tx_change_24dp: white tint over black
+         fill, 24dp viewport, drawn in the rows' 16dp slot. -->
+    <path android:fillColor="#FF000000" android:pathData="M4.6,5.4 H11.8 A6.8,6.8 0 0 1 18.6,12.2 V14.6 H21.0 L16.0,21.2 L11.0,14.6 H13.4 V12.2 A1.6,1.6 0 0 0 11.8,10.6 H4.6 Z"/>
+</vector>

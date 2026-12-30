@@ -69,6 +69,80 @@ class ImportLabelsScanBottomSheetTest {
         importer.import(BufferedReader(StringReader(text)), "mainnet", 1000L)
     }
 
+    /**
+     * Feeds one single-part UR frame through the real hummingbird
+     * URDecoder, the same parser the scanner uses, and returns its result.
+     */
+    private fun urResult(frame: String): com.sparrowwallet.hummingbird.URDecoder.Result {
+        val decoder = com.sparrowwallet.hummingbird.URDecoder()
+        decoder.receivePart(frame)
+        val result = decoder.result
+        assertEquals(com.sparrowwallet.hummingbird.ResultType.SUCCESS, result?.type)
+        return result!!
+    }
+
+    /** The private labelsFromUR on a sheet instance, the decoder the labels scan registers. */
+    private fun labelsFromUR(result: com.sparrowwallet.hummingbird.URDecoder.Result): String? {
+        val method = ImportLabelsScanBottomSheet::class.java
+            .getDeclaredMethod("labelsFromUR", com.sparrowwallet.hummingbird.URDecoder.Result::class.java)
+            .apply { isAccessible = true }
+        return try {
+            method.invoke(ImportLabelsScanBottomSheet(), result) as String?
+        } catch (e: java.lang.reflect.InvocationTargetException) {
+            throw e.cause ?: e
+        }
+    }
+
+    @Test
+    fun emptyCborBytesUrIsRefusedAsNull() {
+        // hummingbird 1.7.4 encodes an empty bytes UR as this frame, and
+        // its URDecoder reports SUCCESS for it with zero CBOR bytes.
+        val frame = "ur:bytes/aeaeaeae"
+        val encoded = com.sparrowwallet.hummingbird.UREncoder.encode(
+            com.sparrowwallet.hummingbird.UR(
+                com.sparrowwallet.hummingbird.registry.RegistryType.BYTES,
+                ByteArray(0)
+            )
+        )
+        assertEquals(frame, encoded)
+        val result = urResult(frame)
+        assertEquals(
+            com.sparrowwallet.hummingbird.registry.RegistryType.BYTES,
+            result.ur.registryType
+        )
+        assertEquals(0, result.ur.cborBytes.size)
+        // decodeFromRegistry itself throws IndexOutOfBoundsException here:
+        // the library runs CborDecoder.decode(bytes).get(0) outside its
+        // CborException handler. labelsFromUR must turn that into null.
+        val libraryError = try {
+            result.ur.decodeFromRegistry()
+            null
+        } catch (e: Exception) {
+            e
+        }
+        assertTrue(
+            "expected IndexOutOfBoundsException, got $libraryError",
+            libraryError is IndexOutOfBoundsException
+        )
+        assertNull(labelsFromUR(result))
+    }
+
+    @Test
+    fun validBytesUrStillDecodesToLabelsJsonl() {
+        val jsonl = "{\"type\":\"tx\",\"ref\":\"aa\",\"label\":\"hi\"}"
+        // CBOR byte string (0x58 0x25 = 37 bytes) wrapping the JSONL line.
+        val cbor = hexToBytes(
+            "58257b2274797065223a227478222c22726566223a226161222c226c6162656c223a226869227d"
+        )
+        val frame = com.sparrowwallet.hummingbird.UREncoder.encode(
+            com.sparrowwallet.hummingbird.UR(
+                com.sparrowwallet.hummingbird.registry.RegistryType.BYTES,
+                cbor
+            )
+        )
+        assertEquals(jsonl, labelsFromUR(urResult(frame)))
+    }
+
     @Test
     fun doorCheckAcceptsLabelJsonl() {
         assertTrue(isValidLabelsJsonl(fixture().joinToString("\n")))
@@ -1013,6 +1087,9 @@ class ImportLabelsScanBottomSheetTest {
         if (bits > 0) out.append(alphabet[(acc shl (5 - bits)) and 0x1F])
         return out.toString()
     }
+
+    private fun hexToBytes(hex: String): ByteArray =
+        ByteArray(hex.length / 2) { i -> hex.substring(2 * i, 2 * i + 2).toInt(16).toByte() }
 
     private fun hexEncode(text: String): String =
         text.toByteArray(StandardCharsets.UTF_8).joinToString("") { "%02X".format(it) }

@@ -11,6 +11,8 @@ import org.junit.Test
  * #567. A /wallet body over the cap is not a dead onion. ImportTooLargeException
  * is an IOException, and that used to be recorded as transport, which
  * shows "Could not reach Dojo" and then skips the rest of the round.
+ * [com.samourai.sentinel.api.WalletReplyCapCallOnTest] raises it through
+ * the real getWallet / callOn path (#575).
  */
 class DojoReplyTooLargeTest {
 

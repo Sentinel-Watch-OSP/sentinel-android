@@ -14,8 +14,8 @@ properties:
     file: ../subflows/paste_pubkey.yaml
     env: { KEY: "${VPUB_A}" }
 - waitForAnimationToEnd: { timeout: 5000 }
-- extendedWaitUntil: { visible: { id: "createNewCollection" }, timeout: 30000 }
-- tapOn: { text: "MaestroT", below: { id: "createNewCollection" } }
+- runFlow: ../subflows/wait_choose_collection.yaml
+- tapOn: { text: "MaestroT", below: { text: "Choose collection" } }
 - runFlow:
     when: { visible: { id: "bottomSheetInputField" } }
     commands:

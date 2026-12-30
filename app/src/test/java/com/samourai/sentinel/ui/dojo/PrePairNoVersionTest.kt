@@ -13,6 +13,7 @@ import com.samourai.sentinel.R
 import com.samourai.sentinel.api.ApiService
 import com.samourai.sentinel.data.db.SentinelCollectionStore
 import com.samourai.sentinel.data.repository.CollectionRepository
+import com.samourai.sentinel.test.LiveActivities
 import com.samourai.sentinel.tor.EnumTorState
 import com.samourai.sentinel.tor.SentinelTorManager
 import com.samourai.sentinel.tor.TorState
@@ -59,6 +60,8 @@ import java.util.Collections
 @Config(sdk = [34], qualifiers = "w360dp-h400dp-xxhdpi")
 class PrePairNoVersionTest {
 
+    private val activities = LiveActivities()
+
     private lateinit var prefs: PrefsUtil
     private val owner = ThrowawayPayNym(52)
 
@@ -91,8 +94,12 @@ class PrePairNoVersionTest {
 
     @After
     fun tearDown() {
-        setTorProxy(null)
-        GlobalContext.getOrNull()?.let { stopKoin() }
+        try {
+            activities.closeAll()
+        } finally {
+            setTorProxy(null)
+            GlobalContext.getOrNull()?.let { stopKoin() }
+        }
     }
 
     private fun setTor(proxy: Proxy?) {
@@ -135,7 +142,7 @@ class PrePairNoVersionTest {
     }
 
     private fun activity(): AppCompatActivity {
-        val controller = Robolectric.buildActivity(AppCompatActivity::class.java)
+        val controller = activities.track(Robolectric.buildActivity(AppCompatActivity::class.java))
         controller.get().setTheme(R.style.AppThemeV3)
         return controller.setup().get()
     }

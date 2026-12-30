@@ -12,6 +12,10 @@ RCV = MW + '''- tapOn: { id: "bottom_nav_receive" }
 - extendedWaitUntil: { visible: { id: "receiveAddressText" }, timeout: 30000 }
 '''
 SEND = MW + '''- tapOn: { id: "bottom_nav_send" }
+- scrollUntilVisible:
+    element: { id: "composeBtn" }
+    direction: DOWN
+    timeout: 30000
 - extendedWaitUntil: { visible: { id: "composeBtn" }, timeout: 30000 }
 - extendedWaitUntil:
     visible: { id: "totalBTC", text: "[0-9.]+ BTC" }
@@ -26,11 +30,23 @@ def amount(a):
 - eraseText: 20
 - inputText: "{a}"
 '''
+# eraseText: 80 left leftover characters from earlier addresses in the same
+# flow (SEND-04 concatenated a previous invalid To value onto the valid control).
+# Repeat a larger erase so the field is actually empty; the app's accept/reject
+# behavior is unchanged.
+# eraseText is a no-op when the cursor is at the start of btcAddress, so leftover
+# text from earlier addresses in the same flow stays in the To field (SEND-04).
+# Clear via the helper (MOVE_END + DEL) before typing; accept/reject expectations
+# are unchanged.
 TYPE_ADDR = lambda a: f'''- tapOn: {{ id: "btcAddress" }}
-- eraseText: 80
+- runScript: {{ file: ../scripts/js/field_clear.js, label: "clear To field (leftover from earlier addresses)" }}
 - inputText: "{a}"
 '''
-COMPOSE = '''- extendedWaitUntil:
+COMPOSE = '''- scrollUntilVisible:
+    element: { id: "composeBtn" }
+    direction: DOWN
+    timeout: 30000
+- extendedWaitUntil:
     visible: { id: "composeBtn", enabled: true }
     timeout: 60000
     label: "COMPOSE becomes enabled (fee estimate can take a while on the emulator)"
@@ -40,7 +56,11 @@ COMPOSE = '''- extendedWaitUntil:
     timeout: 60000
 - assertVisible: { id: "broadCastTransactionBtn", label: "Unsigned Transaction screen (BROADCAST is never tapped)" }
 '''
-DISABLED = lambda why: f'''- waitForAnimationToEnd: {{ timeout: 3000 }}
+DISABLED = lambda why: f'''- scrollUntilVisible:
+    element: {{ id: "composeBtn" }}
+    direction: DOWN
+    timeout: 30000
+- waitForAnimationToEnd: {{ timeout: 3000 }}
 - extendedWaitUntil: {{ visible: {{ id: "composeBtn", enabled: true }}, timeout: 10000, optional: true, label: "give COMPOSE 10 s to (wrongly) enable" }}
 - assertVisible:
     id: "composeBtn"
@@ -58,13 +78,36 @@ flow('SYNC-09', ['smoke','p0','collection'], 'Key tabs filter the header and lis
 - tapOn: "Premix"
 - waitForAnimationToEnd: { timeout: 3000 }
 - assertVisible: { id: "collectionBalanceBtc", text: "0\\\\.00000000 BTC" }
-- assertNotVisible:
+# The items stay in the bottom nav; Premix clears the icon and disables them
+# (CollectionDetailsActivity.onTabChanged). assertNotVisible was a stale check.
+- assertVisible:
     id: "bottom_nav_send"
-    label: "Receive/Send hidden on Premix"
+    enabled: false
+    label: "Send disabled on Premix"
+- assertVisible:
+    id: "bottom_nav_receive"
+    enabled: false
+    label: "Receive disabled on Premix"
 - tapOn: "Postmix"
 - waitForAnimationToEnd: { timeout: 3000 }
+- assertVisible:
+    id: "bottom_nav_send"
+    enabled: true
+    label: "Send enabled on Postmix"
+- assertVisible:
+    id: "bottom_nav_receive"
+    enabled: false
+    label: "Receive disabled on Postmix"
 - tapOn: "Badbank"
 - waitForAnimationToEnd: { timeout: 3000 }
+- assertVisible:
+    id: "bottom_nav_send"
+    enabled: true
+    label: "Send enabled on Badbank"
+- assertVisible:
+    id: "bottom_nav_receive"
+    enabled: false
+    label: "Receive disabled on Badbank"
 - tapOn: "All"
 - waitForAnimationToEnd: { timeout: 3000 }
 - assertVisible: { id: "collectionBalanceBtc", text: "${output.all}" }
@@ -135,7 +178,8 @@ flow('RCV-06', ['smoke','p1','receive'], 'Advanced amount turns the QR into a BI
 - tapOn: { id: "amountBTC" }
 - inputText: "0.00012345"
 - waitForAnimationToEnd: { timeout: 3000 }
-- assertVisible: { id: "amountSAT", text: "12,?345" }
+# formattedSatValue uses US #,### then replaces "," with a space, so 12345 -> "12 345"
+- assertVisible: { id: "amountSAT", text: "12 345" }
 - hideKeyboard
 - scrollUntilVisible: { element: { id: "receiveQR" }, direction: UP, timeout: 10000 }
 - runScript: { file: ../scripts/js/qr_screen.js, label: "Decode the on-screen QR" }
@@ -156,21 +200,29 @@ flow('RCV-08', ['smoke','p0','receive'], 'Switching key in the dropdown changes 
 - extendedWaitUntil: { visible: { id: "receiveAddressText", text: "tb1.*" }, timeout: 30000 }
 - copyTextFrom: { id: "receiveAddressText" }
 - evalScript: { script: "${output.a1 = maestro.copiedText}", label: "address 1" }
+- runFlow: ../subflows/dismiss_clipboard.yaml
 - copyTextFrom: { id: "pubKeySelector" }
 - evalScript: { script: "${output.k1 = maestro.copiedText}", label: "key 1" }
+- runFlow: ../subflows/dismiss_clipboard.yaml
 - tapOn: { id: "pubKeySelector" }
 - waitForAnimationToEnd: { timeout: 3000 }
-- tapOn:
-    id: "android:id/text1|text1"
-    text: "^(?!${output.k1}$).+"
-    label: "Pick the other key"
+# dropdown_menu_popup_item.xml is a bare TextView with no android:id, so text1 never matches
+# The open popup overlays the form, so a bare "not k1, below pubKeySelector" regex can hit a form view
+# under the popup's first row and re-select k1 (seen on SEND-16). Pick k1's sibling row inside the popup ListView instead.
+- tapOn: { text: "^(?!${output.k1}$).+", childOf: { containsChild: { text: "${output.k1}", below: { id: "pubKeySelector" } } }, label: "Pick the other key (sibling row of k1 in the popup list)" }
 - waitForAnimationToEnd: { timeout: 3000 }
+- runFlow: ../subflows/dismiss_clipboard.yaml
+- copyTextFrom: { id: "pubKeySelector" }
+- evalScript: { script: "${output.k2 = maestro.copiedText}", label: "key 2" }
+- assertTrue: { condition: "${output.k1 !== output.k2}", label: "The From key changed" }
+- runFlow: ../subflows/dismiss_clipboard.yaml
 - copyTextFrom: { id: "receiveAddressText" }
 - evalScript: { script: "${output.a2 = maestro.copiedText}", label: "address 2" }
+- runFlow: ../subflows/dismiss_clipboard.yaml
 - takeScreenshot: RCV-08-other-key
 - assertTrue: { condition: "${output.a1 !== output.a2 && /^tb1/.test(output.a2)}", label: "Address changed to the other key" }
 - back
-''')
+''', known="Max approved dismissing Android's Copied to clipboard overlay before the address check")
 
 flow('RCV-09', ['p0','receive','stress'], 'Tab <-> Receive <-> key tab 10 times: no crash or loop', MW + '''- repeat:
     times: 10

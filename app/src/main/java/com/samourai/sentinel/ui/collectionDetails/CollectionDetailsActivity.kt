@@ -12,6 +12,7 @@ import com.samourai.sentinel.R
 import com.samourai.sentinel.data.AddressTypes
 import com.samourai.sentinel.data.PubKeyCollection
 import com.samourai.sentinel.data.repository.CollectionRepository
+import com.samourai.sentinel.data.repository.IndexJumpNotice
 import com.samourai.sentinel.databinding.ActivityCollectionDetailsBinding
 import com.samourai.sentinel.ui.SentinelActivity
 import com.samourai.sentinel.ui.collectionDetails.receive.ReceiveFragment
@@ -76,6 +77,14 @@ class CollectionDetailsActivity : SentinelActivity(), TransactionsFragment.OnTab
             if (collection != null) {
                 liveReceive().setCollection(collection!!)
                 liveSend().setCollection(collection!!)
+                // #769: a proven round moved the counters far ahead. Said
+                // once, without blocking; it names no key or address.
+                if (IndexJumpNotice.consume(collection!!.id)) {
+                    this@CollectionDetailsActivity.showFloatingSnackBar(
+                        binding.root,
+                        text = getString(R.string.index_jump_notice),
+                    )
+                }
                 // #204: per-emission refresh. This observer fires on EVERY
                 // collectionsLiveData delivery (once per pubkey per sync
                 // round); the fragment now guards its own pager rebuild on

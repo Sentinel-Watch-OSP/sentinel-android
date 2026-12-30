@@ -1,6 +1,6 @@
 # Sentinel 6.0 test plan (stability pass)
 
-**Build under test:** `Sentinel-Watch-OSP/sentinel-android` (minSdk 24, targetSdk 33). The same plan applies to 6.0.0 and later builds. See `README.md` for suite notes and expected failures.
+**Build under test:** `Sentinel-Watch-OSP/sentinel-android` (minSdk 24, targetSdk 33). The same plan applies to 6.0.0 and later builds on this repository. See `README.md` for suite notes and expected failures.
 **Baseline:** V5.1.2 (production, `com.samourai.sentinel`, versionCode 55).
 **Goal:** a stable 6.0. Later this gets split into a repeatable regression suite and change-specific plans.
 
@@ -89,7 +89,7 @@ The staging build uses a separate applicationId (`.staging`), so it **cannot** t
 | DOJO-07 | Expired or wrong API key | Old payload | Paste | Auth fails with a clear message. Not shown as connected | P1 | E | |
 | DOJO-08 | Mainnet Dojo on testnet | Testnet | Paste a mainnet payload | Refused, or the mismatch is flagged | P1 | E | ✓ |
 | DOJO-09 | Dojo unreachable after pairing | Paired | Dojo goes offline (or block the onion) → sync | Sync fails visibly, nothing reported as success (see SYNC-05) | P0 | E | |
-| DOJO-10 | Registration progress | Many keys | Pair | "Registering derivation paths… x of n" counts up. A failed path is retried or reported | P1 | E | |
+| DOJO-10 | Registration progress | Many keys | Pair | "Registering paths… / N of M" counts up under the Dojo title. A failed path is retried or reported | P1 | E | |
 | DOJO-11 | Disable Dojo | Paired | Network → Dojo disable | Unpaired. The app falls back to its default backend (confirm which) and says so | P1 | E | |
 | DOJO-12 | Switch Dojo | Paired to A | Pair to B | Uses B only. Keys registered on B | P2 | E | |
 | DOJO-13 | Dojo with Tor off | Tor off | Try to pair an onion Dojo | Blocked or prompts to enable Tor. No clearnet leak | P1 | E | |
@@ -99,9 +99,10 @@ The staging build uses a separate applicationId (`.staging`), so it **cannot** t
 
 | ID | Title | Pre | Steps | Expected | P | Auto | Human |
 |---|---|---|---|---|---|---|---|
-| TOR-01 | Enable Tor | Tor off | Network → Tor enable | Bootstraps to ON with progress. Notification shown | P0 | M | |
+| TOR-01 | Enable Tor | Tor off | Network → Tor enable | Bootstraps. Tor shows Enabled. A reachable Dojo shows Connected (not Enabled). Notification shown | P0 | M | |
 | TOR-02 | Tor on by default | Fresh install | Check Network after setup | Tor on by default (confirm for the fork) | P1 | M | |
-| TOR-03 | Disable Tor | Tor on | Disable | Stops. Notification gone. Clearnet calls only where allowed | P1 | M | |
+| TOR-03 | Disable Tor while Dojo is enabled | Paired, Tor on | Network → Tor Disable | Snackbar/toast "You won't be able to disable Tor if Dojo is enabled" (no trailing period in the string). Tor stays Enabled. This is intended while a Dojo is paired. | P1 | M | |
+| TOR-S4 | Community Dojos must not start Tor when Tor is off | Paired, then Remove Dojo | (1) While paired, Network → Tor Disable: same refused message as TOR-03, Tor stays Enabled. (2) Remove Dojo (Remove, never Cancel), Disable Tor, Browse community Dojos (Privacy Continue). Never PAIR. | (1) Intended: message + Tor stays Enabled. (2) Community Dojos must not start Tor by itself. The sheet shows "Tor is not connected" and a Turn on Tor button (#626). Only after that tap: Waiting for Tor…, then the list. | P0 | M | |
 | TOR-04 | Stuck bootstrap: watchdog cheap restart | Block Tor traffic (emulator firewall) | Enable Tor, wait | Watchdog restarts Tor after the stall time (log "watchdog: boot=0 stall") | P0 | E | |
 | TOR-05 | Stuck bootstrap: give up | TOR-04 still blocked | Wait past all recoveries | Toast "Tor failed to bootstrap — retry Tor from settings", state OFF, not "initializing" forever | P0 | E | |
 | TOR-06 | Retry after unblocking | TOR-05 | Unblock and retry from Network | Bootstraps. The retry budget resets | P1 | E | |
@@ -155,7 +156,7 @@ The PIN is 5–8 digits (AccessFactory). Lock timeout is 15 min. No wrong-attemp
 | COL-12 | Invalid input | — | Paste garbage, a truncated vpub, a vpub with a bad checksum, whitespace around it | Clear error for the bad ones. Trimmed for the whitespace | P0 | M | |
 | COL-13 | Scan a key QR | Camera | Scan a vpub QR | Same as paste | P1 | E | |
 | COL-14 | Edit a key label | COL-01 | ⋮ → Edit → rename | New label everywhere (tabs, Send From, Receive) | P1 | M | |
-| COL-15 | View master fingerprint | COL-01 | ⋮ → View Master Fingerprint | Shows the fingerprint (e.g. af79922f) | P2 | M | |
+| COL-15 | View master fingerprint | COL-01 / My Wallet | ⋮ → View Master Fingerprint | Bare xpub (MaestroT KeyA): empty, editable Fingerprint field, with the hint "Not included in this xpub, enter it from your signer" (#625). The hint hides while the field has text and returns when it is cleared. Fixture My Wallet (Ashigaru pairing import): the 8-hex fingerprint of the imported key, and no hint on that read-only field. | P2 | M | |
 | COL-16 | Delete a key | 2 keys | ⋮ → Delete → confirm | Only that key removed. Balance updates | P0 | M | |
 | COL-17 | Rename a collection | COL-01 | Edit name → save | Home shows the new name | P1 | M | |
 | COL-18 | Delete a collection | COL-01 | Edit → Delete collection | Gone from home. Total updates. Other collections untouched | P0 | M | |
@@ -163,7 +164,7 @@ The PIN is 5–8 digits (AccessFactory). Lock timeout is 15 min. No wrong-attemp
 | COL-20 | Many keys | — | 15 keys in one collection, 10 collections | Scrolls, syncs, tabs usable, no ANR | P1 | E | |
 | COL-21 | Unsaved edit + back | Edit with changes | Press back | Discard prompt, or changes clearly lost (confirm) | P2 | E | |
 | COL-22 | Same key in two collections | Two collections | Add the same vpub to both | Allowed or blocked. If allowed, the home total doesn't double-count (seen on 5.1.2) | P1 | E | |
-| COL-23 | Reorder | 3 collections | Try drag to reorder | No reorder UI found in code (confirm). Order stays stable across restarts | P2 | E | |
+| COL-23 | Reorder | 3 collections | Long-press a row or drag its handle (right side) to another position | Row follows the finger; on drop, order kept, snackbar "Collection moved. Home order saved.". Repeat across restart: order persists. Chooser sheet (choose-collection) shows no handle and cannot drag | P1 | M | |
 | COL-24 | Very long names and labels, emoji | — | 100-char name, emoji label | No layout break or crash | P2 | M | |
 
 ## 9. Sync, balances, fiat, transactions (SYNC)
@@ -231,7 +232,7 @@ The PIN is 5–8 digits (AccessFactory). Lock timeout is 15 min. No wrong-attemp
 | SEND-05 | Amount > balance | Send | Amount above available | Blocked with a message | P0 | M | |
 | SEND-06 | Zero / empty / too many decimals | Send | 0, empty, 0.123456789 | Blocked or limited to 8 decimals | P1 | M | |
 | SEND-07 | Dust output | Send | 0.00000300 | Refused as dust, or warns (confirm threshold) | P1 | M | |
-| SEND-08 | Max (tap the available amount) | Send | Tap the total | Fills the available minus blocked UTXOs. Composes with fee taken from the amount, no change | P0 | M | |
+| SEND-08 | Max (tap the available amount) | Send | Tap Total available amount | An explicit spend-all: the composed amount is the available total minus the miner fee, with no change (#622). A progress row may show "Verifying unspents with Dojo…" while compose runs. | P0 | M | |
 | SEND-09 | BTC ↔ fiat fields | Send | Type fiat, then BTC | Each converts correctly | P2 | M | |
 | SEND-10 | Fee Low/Normal/High | Send | Each priority | Rate and total fee shown. Normal sits between Low and High (see risks) | P1 | M | |
 | SEND-11 | Fee slider custom | Send | Drag the slider to 1 sat/vB and to max | Fee updates. PSBT uses it | P1 | M | |
@@ -292,7 +293,7 @@ The PIN is 5–8 digits (AccessFactory). Lock timeout is 15 min. No wrong-attemp
 | SET-03 | Import backup, all options | SET-01 blob | Fresh install → Import → paste → password → import | Collections, prefs, Dojo restored. Sync works | P0 | M | |
 | SET-04 | Import options individually | SET-01 | Untick Dojo / Preferences / Clear existing | Only the ticked parts change | P1 | M | |
 | SET-05 | Wrong backup password | SET-01 | Wrong password | "Incorrect password, please try again." | P0 | M | |
-| SET-06 | Corrupt backup | — | Truncated blob | Clear error, nothing changed | P1 | M | |
+| SET-06 | Corrupt backup | — | Truncated blob | Import options appear; Start shows "Incorrect password, please try again"; nothing imported (accepted for 6.0.0) | P1 | M | |
 | SET-07 | Import Dojo over Tor retry | Tor just started | Import with Dojo | "Waiting for Tor circuit… (attempt x of 3)". Then success or a clear failure | P1 | E | |
 | SET-08 | Restore from the first-run menu | Fresh install | ⋮ Restore | Opens the import | P2 | M | |
 | SET-09 | Export BIP-329 labels | Labels exist | Export Labels | Valid JSONL file | P2 | E | |
@@ -384,8 +385,8 @@ Run with `adb shell monkey -p com.samourai.sentinel.staging --pct-syskeys 0 -s <
 | Priority | Cases |
 |---|---|
 | P0 | 74 |
-| P1 | 94 |
-| P2 | 56 |
+| P1 | 95 |
+| P2 | 55 |
 | **Total** | **224** |
 
-Maestro candidates (M): 113. Exploratory only (E): 111. Needs a human (✓): 34.
+Maestro candidates (M): 114. Exploratory only (E): 110. Needs a human (✓): 34.

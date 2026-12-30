@@ -1,0 +1,38 @@
+// #573: used only by scripts/update-dependency-verification.sh.
+//
+// AGP downloads aapt2 for the host OS only (linux, osx or windows
+// classifier), so a metadata file generated on one OS would fail the
+// build on the other two. This adds :app:resolveAapt2AllHosts, which
+// resolves the same aapt2 version for every host while
+// --write-verification-metadata is recording checksums.
+allprojects { p ->
+    if (p.path != ':app') {
+        return
+    }
+    p.tasks.register('resolveAapt2AllHosts') {
+        doLast {
+            // AGP resolves aapt2 through a detached configuration whose
+            // version is AGP's own version plus the build number it ships in
+            // aapt2_version.properties, so read both from the applied plugin.
+            def agp = p.plugins.getPlugin('com.android.application').class.classLoader
+            def agpVersion = agp.loadClass('com.android.builder.model.Version')
+                    .getField('ANDROID_GRADLE_PLUGIN_VERSION').get(null)
+            def props = new Properties()
+            agp.getResourceAsStream('com/android/build/gradle/internal/res/aapt2_version.properties')
+                    .withCloseable { props.load(it) }
+            def build = props.getProperty('aapt2Version')
+            if (!build) {
+                throw new GradleException('Could not read the aapt2 build number from AGP')
+            }
+            def aapt2 = ["${agpVersion}-${build}"]
+            aapt2.each { version ->
+                ['linux', 'osx', 'windows'].each { os ->
+                    def c = p.configurations.detachedConfiguration(
+                            p.dependencies.create("com.android.tools.build:aapt2:${version}:${os}"))
+                    c.transitive = false
+                    c.resolve().each { println "aapt2 ${version} ${os}: ${it.name}" }
+                }
+            }
+        }
+    }
+}

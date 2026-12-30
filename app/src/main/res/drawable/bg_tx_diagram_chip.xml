@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #729: a collection chip - a quiet, low-contrast pill. Not a button:
+     chips are names, never tappable or focusable. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/tx_diagram_chip_background" />
+    <corners android:radius="8dp" />
+</shape>

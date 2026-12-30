@@ -1,0 +1,50 @@
+{
+  "warning": "TEST ONLY. Throwaway seeds derived from public strings. Never send funds to these keys or use them for a release.",
+  "derivation": "seed = sha256(label string); payment code from m/47'/0'/0'; notification key is its child 0",
+  "signers": [
+    {
+      "id": "alice",
+      "name": "Alice (test)",
+      "listed": true,
+      "seedLabel": "sentinel-release throwaway test signer A (test only, never use for funds)",
+      "seedHex": "b918bc22ef74bf8c901e746f45e2cc8b3d11e555816f22479191e86ece3cbee7",
+      "paymentCode": "PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt",
+      "notificationAddress": "1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho",
+      "testnetNotificationAddress": "mt7viQyahpB8rdKE58me6PKLwsw2UHFxhR",
+      "child1Address": "1CKmsoJ2Wf9qCmpzybeDWb91MUvzw3yYdQ"
+    },
+    {
+      "id": "bob",
+      "name": "Bob (test)",
+      "listed": true,
+      "seedLabel": "sentinel-release throwaway test signer B (test only, never use for funds)",
+      "seedHex": "4f6074740b8b1a69d76739a26d921e1a3da48163009d0f252e98e437fc0df86a",
+      "paymentCode": "PM8TJhsVbBaa22nzgXEZPxQtmqyHRowjMNB4uKmpQpd8MXg44oDdqyYun2by77Gr9btZ9BkUQxEfE1f5HdPvmiWSddiDYVDTf8EmbLBhoVoHW16AXG5X",
+      "notificationAddress": "114ud4V7BJ2h1rDk7yFxwcTD4SeraUTgFD",
+      "testnetNotificationAddress": "mfarv7a5zKTwnxhMqYELmXfXvSFZXXjc7A",
+      "child1Address": "1CHXb8nvARuqd4TTxWxSP6CVb8j4Lb7g9u"
+    },
+    {
+      "id": "carol",
+      "name": "Carol (test)",
+      "listed": true,
+      "seedLabel": "sentinel-release throwaway test signer C (test only, never use for funds)",
+      "seedHex": "24e1bf34369632f2042bea4d00452fbaac702003285ee7b5dbe3576149bcb016",
+      "paymentCode": "PM8TJd9UpDx88KN15LvhsN8jE4yyq19sTN1u1ZCA7wNYw3N4DQheEpkQDiFWxrhr4xUmepdFcTbYg8F3Cz3FUhkQ4BWcEUa3fddYMP7myKtSx863FNaW",
+      "notificationAddress": "1BNBMvDGSZPuqbxrS4We6SENESBLQSsgCc",
+      "testnetNotificationAddress": "mqt8eyJFFaqAciSU9dV1vMSh6Rn3GEagu9",
+      "child1Address": "1FVwXzpW6svsptANqdpJmKhnDdyMTgm6uX"
+    },
+    {
+      "id": "dave",
+      "name": "Dave (test, not listed)",
+      "listed": false,
+      "seedLabel": "sentinel-release throwaway test signer D (test only, never use for funds)",
+      "seedHex": "252392384eae0399cdb6b37e4cbc0eab62785044d24a4c3bd94dbd001fc1ecfe",
+      "paymentCode": "PM8TJJqraCyDfgawNcTRMX3JGwnfsH7GFLEVMdvC9nFgxokqHB1XicPzL7DkDf3MbyhCEjnn1bZnNQPoVepAANDp4Z3PcwP9JZym2MYctb1eEDPDBnXa",
+      "notificationAddress": "15tTbkTgb9nJTDUjtZzeV6mu3PVr5tjJfM",
+      "testnetNotificationAddress": "mkQQtoYfQBDZEKxMc8y2K1zDuP6Z4oczxo",
+      "child1Address": "1Bo77WGPxEpD7Fi2ZPHKtcjNeqGDR5j1HP"
+    }
+  ]
+}

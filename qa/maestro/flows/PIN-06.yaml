@@ -7,7 +7,7 @@ tags:
 - lock
 - slow
 properties:
-  plan: 'PIN-06: 20 wrong PINs: no crash, no lockout (behaviour noted for the maintainers)'
+  plan: 'PIN-06: 20 wrong PINs: no crash, no lockout (behavior noted for the maintainers)'
   expect: pass
   known: 'No attempt limit in code: passing means 20 wrong PINs were accepted without lockout or wipe (flag to the maintainers)'
 ---
@@ -18,20 +18,153 @@ properties:
 - repeat:
     times: 20
     commands:
+      # Enter the wrong PIN on the visible pad
+      - copyTextFrom:
+          id: "ta"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key ta"
       - evalScript:
-          script: ${output.k = 0}
-          label: "reset key index"
-      - repeat:
-          times: 5
+          script: "${output.pk_a = maestro.copiedText}"
+          label: "Store label of ta"
+      - copyTextFrom:
+          id: "tb"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key tb"
+      - evalScript:
+          script: "${output.pk_b = maestro.copiedText}"
+          label: "Store label of tb"
+      - copyTextFrom:
+          id: "tc"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key tc"
+      - evalScript:
+          script: "${output.pk_c = maestro.copiedText}"
+          label: "Store label of tc"
+      - copyTextFrom:
+          id: "td"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key td"
+      - evalScript:
+          script: "${output.pk_d = maestro.copiedText}"
+          label: "Store label of td"
+      - copyTextFrom:
+          id: "te"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key te"
+      - evalScript:
+          script: "${output.pk_e = maestro.copiedText}"
+          label: "Store label of te"
+      - copyTextFrom:
+          id: "tf"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key tf"
+      - evalScript:
+          script: "${output.pk_f = maestro.copiedText}"
+          label: "Store label of tf"
+      - copyTextFrom:
+          id: "tg"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key tg"
+      - evalScript:
+          script: "${output.pk_g = maestro.copiedText}"
+          label: "Store label of tg"
+      - copyTextFrom:
+          id: "th"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key th"
+      - evalScript:
+          script: "${output.pk_h = maestro.copiedText}"
+          label: "Store label of th"
+      - copyTextFrom:
+          id: "ti"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key ti"
+      - evalScript:
+          script: "${output.pk_i = maestro.copiedText}"
+          label: "Store label of ti"
+      - copyTextFrom:
+          id: "tj"
+          below: { id: "lockScreenText" }
+          label: "Read visible pad key tj"
+      - evalScript:
+          script: "${output.pk_j = maestro.copiedText}"
+          label: "Store label of tj"
+      - runScript:
+          file: ../scripts/js/pin_map.js
+          env:
+            PIN: "${output.wrong}"
+          label: "Map PIN digits to visible pad keys (ids only)"
+      - assertTrue:
+          condition: ${output.pinMapOk}
+          label: "Visible pad layout mapped for the expected length"
+      - runFlow:
+          when:
+            true: ${output.pinLen > 0}
           commands:
             - tapOn:
-                id: "t[a-j]"
-                text: ${String(output.wrong).charAt(output.k)}
-                label: "Wrong PIN key"
-            - evalScript:
-                script: ${output.k = output.k + 1}
-                label: "next key"
-      - tapOn: { id: "tconfirm", label: "Confirm wrong PIN" }
+                id: "${output.pinKey0}"
+                below: { id: "lockScreenText" }
+                label: "Tap PIN position 1 on the visible pad"
+      - runFlow:
+          when:
+            true: ${output.pinLen > 1}
+          commands:
+            - tapOn:
+                id: "${output.pinKey1}"
+                below: { id: "lockScreenText" }
+                label: "Tap PIN position 2 on the visible pad"
+      - runFlow:
+          when:
+            true: ${output.pinLen > 2}
+          commands:
+            - tapOn:
+                id: "${output.pinKey2}"
+                below: { id: "lockScreenText" }
+                label: "Tap PIN position 3 on the visible pad"
+      - runFlow:
+          when:
+            true: ${output.pinLen > 3}
+          commands:
+            - tapOn:
+                id: "${output.pinKey3}"
+                below: { id: "lockScreenText" }
+                label: "Tap PIN position 4 on the visible pad"
+      - runFlow:
+          when:
+            true: ${output.pinLen > 4}
+          commands:
+            - tapOn:
+                id: "${output.pinKey4}"
+                below: { id: "lockScreenText" }
+                label: "Tap PIN position 5 on the visible pad"
+      - runFlow:
+          when:
+            true: ${output.pinLen > 5}
+          commands:
+            - tapOn:
+                id: "${output.pinKey5}"
+                below: { id: "lockScreenText" }
+                label: "Tap PIN position 6 on the visible pad"
+      - runFlow:
+          when:
+            true: ${output.pinLen > 6}
+          commands:
+            - tapOn:
+                id: "${output.pinKey6}"
+                below: { id: "lockScreenText" }
+                label: "Tap PIN position 7 on the visible pad"
+      - runFlow:
+          when:
+            true: ${output.pinLen > 7}
+          commands:
+            - tapOn:
+                id: "${output.pinKey7}"
+                below: { id: "lockScreenText" }
+                label: "Tap PIN position 8 on the visible pad"
+      - tapOn:
+          id: "tconfirm"
+          below: { id: "lockScreenText" }
+          label: "Confirm on the visible pad"
       - assertVisible: { id: "lockScreenText" }
 - runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: PIN-06-after-20-wrong, optional: true } } ] }
 - runFlow: ../subflows/unlock.yaml

@@ -24,10 +24,9 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.List;
 
-import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
 import java.util.Properties;
 
 public class MultiCahootsService extends AbstractCahootsService<MultiCahoots, MultiCahootsContext> {
@@ -314,8 +313,7 @@ public class MultiCahootsService extends AbstractCahootsService<MultiCahoots, Mu
             log.debug("Getting SaaS Threshold...");
         }
         Properties prop = new Properties();
-        try {
-            InputStream stream = Files.newInputStream(new File("whirlpool-cli-config.properties").toPath());
+        try (InputStream stream = new FileInputStream("whirlpool-cli-config.properties")) {
             prop.load(stream);
             String threshold = prop.getProperty("cli.threshold", Stonewallx2Service.THRESHOLD.toString());
             return Long.parseLong(threshold);

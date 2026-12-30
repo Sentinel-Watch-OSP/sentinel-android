@@ -59,7 +59,34 @@
     <string name="pin_error">Pin code error</string>
     <!-- #415: wrong-PIN advisory swapped into the prompt slot. -->
     <string name="pin_incorrect" translatable="false">Incorrect PIN</string>
+    <!-- #791: the pad is waiting after too many wrong PINs; %1$d is seconds left. -->
+    <string name="pin_throttled" translatable="false">Too many wrong attempts. Try again in %1$d s.</string>
     <string name="pin_unavailable" translatable="false">PIN unavailable</string>
+    <!-- #790: the stored PIN data is not sealed by the device keystore. Sealing later does not cover copies made before it. -->
+    <string name="pin_recovery_title" translatable="false">Saved PIN data cannot be used</string>
+    <string name="pin_recovery_body" translatable="false">%1$s\n\nWe cannot open your wallet data until this is resolved. If a restart does not help, you can erase the wallet data on this device and restore it from a backup.</string>
+    <string name="pin_recovery_erase" translatable="false">Erase wallet data\u2026</string>
+    <string name="pin_recovery_close" translatable="false">Close</string>
+    <string name="pin_erase_confirm_title" translatable="false">Erase all wallet data?</string>
+    <string name="pin_erase_confirm_body" translatable="false">This permanently deletes from this device: your collections with their keys (xpubs) and addresses, the Dojo or server connection and its sign-in tokens, labels and notes, all settings, and the PIN. It cannot be undone. Restore from a backup afterwards if you have one.</string>
+    <string name="pin_erase_confirm_yes" translatable="false">Erase everything</string>
+    <string name="pin_erase_confirm_no" translatable="false">Cancel</string>
+    <string name="pin_erase_done" translatable="false">Wallet data erased</string>
+    <string name="pin_unsealed_warning" translatable="false">User PIN code enabled, but this device\'s keystore was unavailable, so the saved PIN data is not sealed to this device. Sentinel will seal it on a later unlock; the seal only protects it from then on. A longer PIN is recommended.</string>
+    <string name="legacy_sentinel_title" translatable="false">Older wallet data</string>
+    <string name="legacy_sentinel_summary" translatable="false">A wallet file from an older version of Sentinel is still on this device. Import it, or start fresh, to remove it.</string>
+    <string name="legacy_sentinel_summary_clear" translatable="false">A wallet file from an older version of Sentinel is still on this device in the clear. Import it, or start fresh, to remove it.</string>
+    <string name="legacy_sentinel_summary_unprotected" translatable="false">A wallet file from an older version of Sentinel is still on this device in the clear. The PIN does not cover it yet. Import it, or start fresh, to remove it.</string>
+    <string name="legacy_sentinel_remove_failed" translatable="false">Could not remove the old wallet file. It is still on this device.</string>
+    <string name="legacy_sentinel_leave_title" translatable="false">Leave migration unfinished?</string>
+    <string name="legacy_sentinel_leave_clear" translatable="false">The old wallet file will stay on this device unencrypted, in the clear. You can import it later from Settings.</string>
+    <string name="legacy_sentinel_leave_protected" translatable="false">The old wallet file will be kept on this device and protected by your PIN, the same way as the rest of your wallet data. You can import it later from Settings.</string>
+    <string name="legacy_sentinel_leave_unknown" translatable="false">The old wallet file will stay on this device. We could not read it, so we cannot say whether it is protected. You can import it later from Settings.</string>
+    <string name="legacy_sentinel_leave_armored_no_pin" translatable="false">The old wallet file will stay on this device in protected form. No PIN is set on this device to open it. You can import it later from Settings once a PIN is set.</string>
+    <string name="legacy_sentinel_still_clear" translatable="false">The old wallet file is still on this device in the clear. It was not protected.</string>
+    <string name="legacy_sentinel_could_not_protect" translatable="false">We could not read or protect the old wallet file. It stays on this device.</string>
+    <string name="legacy_sentinel_leave_stay" translatable="false">Stay</string>
+    <string name="legacy_sentinel_leave_anyway" translatable="false">Leave</string>
     <!-- #420: a current-format restore carries no PIN. The offer is a dialog. -->
     <string name="restore_pin_offer_title" translatable="false">No PIN on this device</string>
     <string name="restore_pin_offer_message" translatable="false">This backup has no PIN on this device. Set a PIN now?</string>
@@ -76,6 +103,8 @@
     <string name="pin_enter">Enter PIN code</string>
     <string name="please_wait">Please wait...</string>
     <string name="wallet_restored_ko">Error restoring wallet.</string>
+
+    <string name="index_jump_notice" translatable="false">The Dojo reports many more used addresses than this wallet had recorded. Receive and change addresses moved forward to match. If you restore this wallet from seed elsewhere, use a larger address gap.</string>
 
     <string name="address_used_previously">This receive address has been used previously.</string>
 
@@ -204,6 +233,9 @@
       strings; drop the attribute once translations are supplied.
     -->
     <string name="dojo_pairing_details" translatable="false">Details</string>
+    <string name="dojo_last_error_label" translatable="false">Last error</string>
+    <string name="dojo_last_error_none" translatable="false">None</string>
+    <string name="dojo_last_error_copy" translatable="false">Copy last error</string>
     <string name="Enabled">Enabled</string>
 
     <!--
@@ -229,6 +261,10 @@
     <string name="community_dojo_empty" translatable="false">No active %1$s Dojos were found on DojoBay.org right now.</string>
     <string name="community_dojo_error" translatable="false">Could not reach Dojo Bay: %1$s</string>
     <string name="community_dojo_retry" translatable="false">Retry</string>
+    <string name="community_dojo_turn_on_tor" translatable="false">Turn on Tor</string>
+    <string name="community_dojo_tor_off_title" translatable="false">Tor is not connected</string>
+    <string name="community_dojo_tor_off_body" translatable="false">Dojo Bay\'s directory is only reachable over Tor. Turn on Tor Routing to load the list.</string>
+    <string name="dojo_connect_tor_off_body" translatable="false">Dojo is only reachable over Tor. Turn on Tor Routing to connect.</string>
     <string name="community_dojo_status_dot_description" translatable="false">Dojo online status</string>
     <!-- Dojo Bay unreachable: the last list fetched is kept and shown with
          its date, and the directory address can be changed. -->
@@ -280,9 +316,8 @@
     <string name="dojo_pairing_row_signed_by" translatable="false">Signed by</string>
     <string name="dojo_pairing_signer_collision" translatable="false">Another listing uses this name with a different signer. Check the full code.</string>
     <string name="community_dojo_signer_collision" translatable="false">Another listing uses this name with a different signer</string>
-    <string name="community_dojo_signed_by_expanded" translatable="false">Signed by</string>
-    <string name="community_dojo_signer_expand_description" translatable="false">Show the full signer code</string>
     <string name="paynym_view_link" translatable="false">View on PayNym</string>
+    <string name="paynym_view_looking_up" translatable="false">Looking up PayNym…</string>
     <string name="paynym_from_caption" translatable="false">from paynym.rs</string>
     <string name="paynym_avatar_description" translatable="false">PayNym avatar</string>
     <string name="paynym_avatar_failed_description" translatable="false">PayNym avatar unavailable</string>
@@ -388,6 +423,8 @@
     <string name="fee_freshness_stale" translatable="false">Fee estimates are %1$s old. Check the mempool, or set a custom fee.</string>
     <string name="fee_freshness_unknown" translatable="false">Fee estimates may be out of date. Check the mempool, or set a custom fee.</string>
     <string name="fee_freshness_defaults" translatable="false">No fee estimates from your Dojo yet - these are defaults. Set a custom fee if the mempool is busy.</string>
+    <!-- #784 L2: shown next to the fee rate when refreshed estimates moved the slider after the screen was laid out. -->
+    <string name="fee_updated_to_current_estimate" translatable="false">Fee updated to the current estimate</string>
     <string name="change_is_dust">The change from this transaction is a dust amount. Try again and either modify the spend amount or spend the entire balance.</string>
 
 
@@ -467,6 +504,49 @@
       project's existing pattern of English fallbacks for newer strings (see
       dojo_pairing_details above).
     -->
+    <!-- Gap probe: used addresses past the Dojo's window -->
+    <string name="gap_probe_title" translatable="false">Check for missed addresses</string>
+    <string name="gap_probe_confirm_message" translatable="false">Sentinel will derive the next %1$d receive addresses (from index %2$d) and the next %1$d change addresses (from index %3$d), past the last ones your Dojo reports as used, and ask your Dojo whether any of them were ever used.\n\nThe check itself is read-only. If it finds used addresses, they are added to your Dojo so their coins can be tracked. Your Dojo and the indexer behind it will see these addresses.\n\nOver Tor this can take a few minutes.</string>
+    <string name="gap_probe_start" translatable="false">Check</string>
+    <string name="gap_probe_progress" translatable="false">Checked %1$d of %2$d addresses…</string>
+    <string name="gap_probe_no_dojo" translatable="false">No Dojo is connected. Connect one first, then check.</string>
+    <string name="gap_probe_unsupported_key" translatable="false">This check works for xpub, ypub and zpub accounts only.</string>
+    <string name="gap_probe_nothing_found" translatable="false">No used addresses on receive indexes %1$d to %2$d or change indexes %3$d to %4$d. Your Dojo isn\'t missing anything in that range.</string>
+    <string name="gap_probe_nothing_found_partial" translatable="false">No used addresses in the part that was checked.</string>
+    <plurals name="gap_probe_found" translatable="false">
+        <item quantity="one">Found %d used address past what your Dojo tracks.</item>
+        <item quantity="other">Found %d used addresses past what your Dojo tracks.</item>
+    </plurals>
+    <string name="gap_probe_highest_receive" translatable="false">Highest used receive index: %1$s</string>
+    <string name="gap_probe_highest_change" translatable="false">Highest used change index: %1$s</string>
+    <string name="gap_probe_none" translatable="false">none</string>
+    <string name="gap_probe_used_paths" translatable="false">Used: %1$s</string>
+    <string name="gap_probe_operator" translatable="false">Your Dojo\'s operator still needs to extend the look-ahead so the Dojo itself will track these addresses.</string>
+    <string name="gap_probe_near_edge" translatable="false">A used address is close to the end of the range checked, so there may be more past index %1$d.</string>
+    <string name="gap_probe_cancelled" translatable="false">Stopped after %1$d of %2$d addresses. The results cover only those.</string>
+    <string name="gap_probe_nothing_checked_cancelled" translatable="false">Nothing was checked. The check was cancelled.</string>
+    <string name="gap_probe_nothing_checked_failed" translatable="false">Nothing was checked. The check stopped because your Dojo couldn\'t be reached or sent an unexpected answer.</string>
+    <string name="gap_probe_failed" translatable="false">The check stopped after %1$d of %2$d addresses because your Dojo couldn\'t be reached or sent an unexpected answer. The results cover only those.</string>
+    <string name="gap_probe_unknown" translatable="false">Your Dojo couldn\'t answer for %1$d addresses, so those weren\'t checked.</string>
+    <string name="gap_probe_unsupported_dojo" translatable="false">This Dojo can\'t check addresses it doesn\'t already track. It needs a Dojo release with the /seen endpoint and an indexer, not bitcoind alone.</string>
+    <string name="gap_probe_added" translatable="false">These addresses have been added to this account. Their coins now count in its balance, UTXOs and transactions and can be spent. Your Dojo\'s operator still needs to extend the look-ahead so the Dojo itself will track them.</string>
+    <string name="gap_probe_menu" translatable="false">Look ahead for missed coins</string>
+    <string name="gap_probe_pick_account" translatable="false">Which account?</string>
+    <string name="gap_probe_settings_summary" translatable="false">Look for used addresses past what your Dojo tracks</string>
+    <string name="gap_probe_no_accounts" translatable="false">There are no xpub, ypub or zpub accounts to check yet.</string>
+    <string name="gap_report_copy" translatable="false">Copy</string>
+    <string name="gap_report_share" translatable="false">Share</string>
+    <string name="gap_report_copied" translatable="false">Copied</string>
+    <string name="gap_probe_implausible" translatable="false">The check stopped after %1$d of %2$d addresses because more than half of one batch came back used. That usually means your Dojo hasn\'t imported this account\'s history (a rescan fixes that) or its answers can\'t be trusted. Nothing was added.</string>
+    <string name="gap_probe_cap_reached" translatable="false">%1$d of the used addresses weren\'t added because Sentinel keeps at most %2$d found addresses per chain. The lowest indexes were kept.</string>
+    <string name="gap_found_unavailable" translatable="false">Sentinel couldn\'t read these addresses from your Dojo on the last refresh, so their coins aren\'t in the balance right now. The account\'s own coins are shown as usual.</string>
+    <string name="gap_forget_menu" translatable="false">Forget found addresses</string>
+    <string name="gap_forget_title" translatable="false">Forget found addresses?</string>
+    <plurals name="gap_forget_message" translatable="false">
+        <item quantity="one">Sentinel will stop adding the %d address the look-ahead found. Its coins leave the balance until your Dojo tracks it or you run the look-ahead again.</item>
+        <item quantity="other">Sentinel will stop adding the %d addresses the look-ahead found. Their coins leave the balance until your Dojo tracks them or you run the look-ahead again.</item>
+    </plurals>
+    <string name="gap_forget_confirm" translatable="false">Forget</string>
     <string name="rescan_xpub_title" translatable="false">Rescan Xpub</string>
     <string name="rescan_xpub_settings_summary" translatable="false">Help querying correct balance</string>
     <string name="rescan_xpub_warning_message" translatable="false">This will rescan your xpub on the current connected dojo. Giving a dojo your xpub shows them all of your wallet addresses in order to query a correct balance. Run your own dojo for maximum privacy.</string>
@@ -566,14 +646,41 @@
     <string name="dojo_pairing_network_will_set" translatable="false">Pairing this Dojo will set Sentinel to %1$s.</string>
     <string name="dojo_pairing_network_mismatch" translatable="false">Warning: this Dojo looks like a %1$s node, but Sentinel tracks %2$s. Pairing it may break how balances and addresses display.</string>
     <string name="dojo_pairing_network_refuse" translatable="false">This Dojo is declared %1$s, but Sentinel tracks %2$s, set by your keys. Pairing cannot continue.</string>
+
+    <!--
+      #351: the chain-level mismatch warning (app on testnet3 keys,
+      Dojo mounted on a different testnet generation - the #348 shape)
+      and the honest sweep empty-answer. Rendered chain names are the
+      lowercase ones ("testnet4"), never capitalized enum names. Marked
+      translatable="false" to match the project's existing pattern of
+      English fallbacks for newer strings (see dojo_pairing_confirm_*
+      above).
+    -->
+    <string name="dojo_pairing_chain_mismatch" translatable="false">Warning: this Dojo is mounted for %1$s, but Sentinel tracks testnet3 addresses. Balances and sweeps may silently come up empty.</string>
+    <string name="sweep_no_utxos" translatable="false">This private key doesn\'t have any UTXOs</string>
+    <string name="sweep_no_utxos_wrong_chain" translatable="false">This private key has no UTXOs here. Your Dojo is mounted for %1$s while Sentinel tracks testnet3 - an address funded on a different testnet generation will read as empty. Check which chain this Dojo indexes before retrying.</string>
+
     <!-- #294: why COMPOSE is disabled, shown inline on the field at fault. -->
     <string name="send_error_invalid_address" translatable="false">Not a valid Bitcoin address</string>
     <string name="send_error_wrong_network" translatable="false">That address is for a different network</string>
     <string name="send_error_no_funds" translatable="false">No spendable coins in this collection</string>
     <string name="send_error_insufficient_funds" translatable="false">More than the spendable balance</string>
     <string name="send_error_cannot_compose" translatable="false">Cannot build a transaction from these inputs</string>
+    <!-- #702: the named refusal for an unpaired Dojo, instead of the vague
+         cannot-compose the ApiNotConfigured throw used to flatten into. -->
+    <string name="send_error_dojo_not_connected" translatable="false">Dojo not connected. Cannot select inputs</string>
+    <!-- #702: neutral advisory while a sync round has input selection
+         quieted; gone once the round lands the honest verdict. -->
+    <string name="send_syncing_input_note" translatable="false">Syncing with the Dojo. Input selection will catch up when the sync finishes.</string>
     <!-- Prev-tx verification fails closed. The sentence does not name the input. -->
     <string name="send_error_prev_tx_unverified" translatable="false">Unable to verify the previous transaction</string>
+    <!-- #612: the Dojo did not answer the prev-tx fetch. Shown above COMPOSE with Retry. -->
+    <string name="send_error_no_dojo" translatable="false">No Dojo paired. Pair a Dojo on the Network page</string>
+    <string name="send_error_change_is_destination" translatable="false">This is the change address of this wallet</string>
+    <string name="send_error_dojo_unreachable" translatable="false">Could not reach Dojo</string>
+    <string name="send_retry" translatable="false">Retry</string>
+    <!-- #612: shown above COMPOSE UNSIGNED TRANSACTION while compose checks each input's previous transaction with the Dojo. -->
+    <string name="send_composing" translatable="false">Verifying unspents with Dojo…</string>
     <!-- #282: one-time pairing password / backup password entry -->
     <string name="pairing_password_title" translatable="false">Enter one time pairing password</string>
     <string name="pairing_password_hint" translatable="false">Pairing password</string>
@@ -586,6 +693,14 @@
     <string name="pairing_password_too_many" translatable="false">A pairing password has three words</string>
     <string name="pairing_password_wrong" translatable="false">Wrong password. Check the three words and try again</string>
     <string name="backup_password_wrong" translatable="false">Incorrect password, please try again</string>
+    <string name="backup_damaged_or_incomplete" translatable="false">This backup is damaged or incomplete</string>
+    <string name="import_password_paste" translatable="false">Paste password</string>
+    <string name="import_backup_placeholder" translatable="false">Paste, scan, or choose a backup file</string>
+    <string name="import_backup_loaded" translatable="false">Backup loaded</string>
+    <string name="import_backup_details_show" translatable="false">Show details</string>
+    <string name="import_backup_details_hide" translatable="false">Hide details</string>
+    <string name="import_backup_moved_note" translatable="false">Backup moved from the password field</string>
+    <string name="import_clipboard_empty" translatable="false">Clipboard is empty</string>
     <!-- #399: each pairing-import failure has its own sentence. -->
     <string name="pairing_import_wrong_password">Incorrect password, please try again.</string>
     <string name="pairing_import_unrecognised">This pairing payload isn\'t in a format Sentinel recognises.</string>
@@ -606,12 +721,24 @@
     <string name="send_error_selection_missing" translatable="false">A selected coin is no longer unspent. Review your coin selection</string>
     <!-- #566: the reviewed PSBT could not be exported, or is no longer the one on screen. -->
     <string name="send_psbt_rebuilding" translatable="false">The transaction is still updating. Try again.</string>
+    <!-- #706: the review QR could not be built. -->
+    <string name="send_qr_failed" translatable="false">Could not create the QR code. Try again.</string>
+    <string name="send_qr_too_large_file_export" translatable="false">This transaction is too large for an animated QR. Use Export to save or share the PSBT file.</string>
     <string name="send_psbt_unusable" translatable="false">This transaction could not be built. Try again.</string>
+    <string name="send_review_edited" translatable="false">The amount, fee or address changed. Compose again.</string>
     <string name="send_review_inputs_changed" translatable="false">A coin in this transaction was spent or frozen. Review it again.</string>
     <string name="send_export_again" translatable="false">This transaction is no longer here. Export it again.</string>
     <string name="send_export_failed" translatable="false">Could not save the file.</string>
     <string name="send_share_failed" translatable="false">Could not share the file.</string>
     <string name="send_export_incomplete" translatable="false">The file may be incomplete. Remove it.</string>
+    <!-- #727: the Export menu on the Unsigned Transaction screen
+         (res/menu/send_share_menu.xml). The four titles live here with
+         the other Send strings so they can be translated later; PSBT is
+         an acronym, so it renders uppercase - the menu read "psbt" before. -->
+    <string name="menu_share_as_text" translatable="false">Share as text</string>
+    <string name="menu_save_as_text_file" translatable="false">Save as text file</string>
+    <string name="menu_share_psbt" translatable="false">Share as PSBT</string>
+    <string name="menu_save_as_psbt" translatable="false">Save as PSBT file</string>
     <string name="coin_picker_title" translatable="false">Coin control</string>
     <string name="coin_picker_inputs_label" translatable="false">Inputs</string>
     <string name="coin_picker_mode_auto" translatable="false">Automatic</string>
@@ -637,6 +764,10 @@
     -->
     <string name="collection_network_badge_paired" translatable="false">%1$s collection\nYour Dojo is on %2$s</string>
     <string name="collection_network_badge_unpaired" translatable="false">%1$s collection\nYou are on %2$s</string>
+
+    <!-- #444: collection drag-to-reorder. -->
+    <string name="collection_drag_handle" translatable="false">Drag to reorder collections</string>
+    <string name="collection_moved_hint" translatable="false">Collection moved. Home order saved.</string>
     <!-- #472: explorer routing when Tor is required -->
     <string name="explorer_tor_required_title">Tor is required</string>
     <string name="explorer_tor_required_off">Your wallet requires Tor (a paired Dojo or your Tor setting), but Tor is not running. The explorer will not load without Tor, so your network address is not exposed. Start Tor, or close this screen.</string>
@@ -654,7 +785,10 @@
     <string name="explorer_status_unconfirmed" translatable="false">Could not confirm</string>
     <string name="explorer_status_tap_to_retry" translatable="false">Tap to retry</string>
     <string name="explorer_row_retry_description" translatable="false">Block Explorer, %1$s. Tap to retry</string>
-    <string name="explorer_status_tor_starting" translatable="false">Tor starting</string>
+    <string name="network_row_retry_description" translatable="false">%1$s, %2$s. Tap to retry</string>
+    <!-- #780: same words as KeyRegistrationBurst.RETRY_FAILED_PATHS. -->
+    <string name="retry_failed_paths" translatable="false">Retry failed paths</string>
+    <string name="explorer_status_tor_starting" translatable="false">Waiting for Tor</string>
     <string name="explorer_status_bound" translatable="false">Bound to %1$s</string>
     <string name="explorer_status_third_party" translatable="false">Using %1$s</string>
     <string name="explorer_status_none" translatable="false">No explorer published</string>
@@ -704,4 +838,95 @@
     <string name="explorer_third_party_guidance" translatable="false">The private option is a paired Dojo explorer. Pair a Community Dojo that publishes an explorer, or set Custom in Settings > Explorer.</string>
     <string name="explorer_third_party_guidance_paired" translatable="false">The private option is your paired Dojo explorer. Switch to it in Settings > Explorer.</string>
     <string name="explorer_third_party_continue" translatable="false">Continue</string>
-</resources>
+    <!-- #635: fresh-destination messages - loud both ways. -->
+    <string name="send_destination_fresh_confirmed">Fresh address confirmed - unused, no label</string>
+    <!-- #646 leg 4: the confirmed verdict names the index the walk landed on. -->
+    <string name="send_destination_fresh_confirmed_index">Fresh address confirmed - receive index %1$d, unused, no label</string>
+    <string name="send_destination_unverified">Destination could not be re-verified against the selected collection</string>
+    <string name="send_destination_none_fresh">No unused receive address found in the selected collection</string>
+    <string name="send_destination_picker_title">Send to one of my collections</string>
+    <string name="send_destination_picker_empty">No collections to send to</string>
+    <string name="send_destination_picker_btn">Send to my wallet</string>
+    <string name="send_destination_label_hint">Label (optional)</string>
+    <string name="send_destination_no_receive_pub">This collection has no receive account to send to</string>
+    <!-- #654 QA: the cross-network refusal - a direction-specific
+         pair for all three doors (picker tap, walk notice, receive
+         empty). Arg-less: the walk's notice is a plain string id
+         consumed by toast(resId), which cannot format args. Both
+         sentences sit at the import door's known-good toast length;
+         the single generic sentence was truncated on device. -->
+    <string name="send_destination_cross_network_mainnet">Can\'t send to a Testnet collection from Mainnet</string>
+    <string name="send_destination_cross_network_testnet">Can\'t send to a Mainnet collection from Testnet</string>
+    <string name="send_tx_diagram_payment">Payment</string>
+    <string name="send_tx_diagram_taproot">Taproot</string>
+    <!-- #729: the full-width address panel under the diagram. The
+         caption names whose address it is: the matched collection
+         names for a payment to the user's own collections, otherwise
+         the row's own title (Payment, Change, or the label). The
+         hidden line is what TalkBack says when the panel closes. -->
+    <string name="send_tx_diagram_address_caption">%1$s address</string>
+    <string name="send_tx_diagram_address_hidden">%1$s hidden</string>
+    <!-- #729: the non-blocking advisory when a pasted or scanned
+         payment lands in a Whirlpool account other than Deposit. %1$s
+         is the account (Premix, Postmix, Bad Bank), %2$s the
+         collection name(s). The own-collection picker never shows it. -->
+    <string name="send_tx_diagram_whirlpool_advisory">This pays a Whirlpool %1$s address in %2$s. Whirlpool accounts normally only receive through mixing.</string>
+    <string name="send_tx_diagram_whirlpool_advisory_unnamed">This pays a Whirlpool %1$s address in one of your collections. Whirlpool accounts normally only receive through mixing.</string>
+    <string name="send_tx_diagram_whirlpool_premix">Premix</string>
+    <string name="send_tx_diagram_whirlpool_postmix">Postmix</string>
+    <string name="send_tx_diagram_whirlpool_badbank">Bad Bank</string>
+    <!-- #729 item 3: the used own address card on Send, and its line on the review. -->
+    <string name="send_reuse_title">This address was already used</string>
+    <string name="send_reuse_body_received">It belongs to %1$s (%2$s) and has received funds before. Paying it again links those payments together on chain and weakens your privacy.</string>
+    <string name="send_reuse_body_handed_out">It belongs to %1$s (%2$s) and was already handed out. Paying it again can link payments together on chain and weaken your privacy.</string>
+    <string name="send_reuse_unnamed_collection">one of your collections</string>
+    <string name="send_reuse_position_receive">receive #%1$d</string>
+    <string name="send_reuse_position_change">change #%1$d</string>
+    <string name="send_reuse_position_single">a single watched address</string>
+    <string name="send_reuse_position_whirlpool">%1$s %2$s</string>
+    <string name="send_reuse_used_caption">Used (%1$s)</string>
+    <string name="send_reuse_fresh_caption">Fresh in %1$s (receive #%2$d, never used)</string>
+    <string name="send_reuse_no_swap_single">This is a single watched address, so there is no fresh address to swap in. Ask the wallet that holds this key for a new address.</string>
+    <string name="send_reuse_no_swap_deposit">%1$s has no Deposit account of this address type here, so there is no fresh address to swap in. Premix, Postmix and Bad Bank addresses are never offered.</string>
+    <string name="send_reuse_no_fresh">No fresh address was found in %1$s within the next 100 addresses.</string>
+    <string name="send_reuse_sync_never">never</string>
+    <!-- #729: one message when Sentinel cannot confirm an own address is unused: on the picked address, the swap card and the review. %1$s is the collection, %2$s the last time it synced. -->
+    <string name="send_freshness_syncing">Sentinel couldn\'t confirm this address is unused yet: %1$s is syncing now. Last synced: %2$s.</string>
+    <string name="send_freshness_failed">Sentinel couldn\'t confirm this address is unused: the last sync of %1$s failed. Last synced: %2$s.</string>
+    <string name="send_freshness_incomplete">Sentinel couldn\'t confirm this address is unused: the last sync of %1$s did not read all of its history. Last synced: %2$s.</string>
+    <string name="send_freshness_not_synced">Sentinel couldn\'t confirm this address is unused yet: %1$s has not synced since the app started. Last synced: %2$s.</string>
+    <string name="send_freshness_changed">A sync of %1$s finished after this address was picked, and it may have been used since. Pick again for a fresh one. Last synced: %2$s.</string>
+    <string name="send_destination_fresh_unconfirmed_index">Fresh address found - receive index %1$d, no known use, not confirmed</string>
+    <string name="send_reuse_fresh_caption_unconfirmed">Fresh in %1$s (receive #%2$d, no known use)</string>
+    <string name="send_reuse_swap_changed">The fresh address changed since it was shown. Check the new one, then tap again.</string>
+    <string name="send_reuse_keep">Keep this one</string>
+    <string name="send_reuse_swap">Use fresh address</string>
+    <string name="send_tx_diagram_reuse_received">This pays an address in %1$s that has received funds before (%2$s). Reusing an address links payments together on chain.</string>
+    <string name="send_tx_diagram_reuse_handed_out">This pays an address in %1$s that was already handed out (%2$s). Reusing an address can link payments together on chain.</string>
+    <string name="send_tx_diagram_change">Change</string>
+    <string name="send_tx_diagram_input">Input %1$d</string>
+    <string name="send_tx_diagram_fee">Fee</string>
+    <!-- #644 slice 3: Sparrow's high-fee warning - strictly above 10%
+         of the payment; the fee row tints amber and this sentence rides
+         the card footer. -->
+    <string name="send_tx_diagram_fee_high">High fee: over 10% of the payment goes to miners</string>
+    <string name="send_tx_diagram_no_change">No change output - this spends the selected coins entirely</string>
+    <!-- #644 slice 1: Sparrow-style pagination - the aggregate row when a side
+         overflows its cap (8 inputs / 6 outputs), and the center node label. -->
+    <string name="send_tx_diagram_more">%1$d more…</string>
+    <string name="send_tx_diagram_transaction">Transaction</string>
+    <!-- #766: failure toast when a pushtx is already known to the
+         node, or timed out after a possible accept. A fixed sentence
+         with no address, amount, or error text. -->
+    <string name="broadcast_may_already_be_on_the_network">The transaction may already be on the network</string>
+    <!-- #768: the generic pushtx failure toast. A fixed sentence:
+         the raw node/server error text is never echoed into the UI.
+         The full error is logged at debug priority, so a release
+         build does not write it to the crash dump. -->
+    <string name="broadcast_unable_to_send">Unable to broadcast the transaction</string>
+    <!-- #669: the compose progress note - shown while selection
+         validation runs, so the button reads as busy, not dead. -->
+    <string name="send_computing" translatable="false">Calculating…</string>
+    <!-- #706: the same note from the Compose tap until the review opens. -->
+    <string name="send_composing_tap" translatable="false">Composing…</string>
+    </resources>

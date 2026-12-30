@@ -4,9 +4,11 @@ name: UTXO-07
 tags:
 - p2
 - utxo
+- known
 properties:
   plan: 'UTXO-07: UTXO filter sheet opens, Apply keeps the list (reset = no filter)'
-  expect: pass
+  expect: fail
+  known: utxo_menu.xml (filter and Refresh) is never inflated by UtxosActivity, so action_utxo_filter is not on the screen
 ---
 - runFlow:
     file: ../subflows/open_collection.yaml

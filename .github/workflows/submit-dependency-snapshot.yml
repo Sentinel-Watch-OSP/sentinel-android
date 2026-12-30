@@ -1,0 +1,43 @@
+name: Submit dependency snapshot
+
+# #557: the master leg of the dependency snapshot pipeline. This runs
+# on workflow_run after "Dependency snapshot" completes on master, so
+# it runs with the default branch's permissions even when the trigger
+# came from a fork PR merge. It downloads the uploaded snapshot artifact
+# and submits it to the repository dependency graph.
+
+on:
+  workflow_run:
+    workflows: ['Dependency snapshot']
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    name: Download and submit dependency snapshot
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    # Only a successful push of "Dependency snapshot" on this
+    # repository's default branch may submit. A fork whose branch is
+    # also named the same as the default branch must not get
+    # contents:write, and a same-repo PR run's snapshot would shadow
+    # the reviewed master snapshot of its merge commit.
+    if: >
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    permissions:
+      actions: read
+      # Submission to the dependency graph API needs contents:write;
+      # the workflow_run context on the default branch has it.
+      contents: write
+
+    steps:
+      - name: Download and submit dependency snapshot
+        # v6.4.1
+        uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          dependency-graph: download-and-submit

@@ -1,0 +1,17 @@
+-----BEGIN BITCOIN SIGNED MESSAGE-----
+Sentinel release attestation
+Repo: github.com/Sentinel-Watch-OSP/sentinel-android
+Version: 6.1.0
+Tag: v6.1.0
+Commit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6
+SHA256(SHA256SUMS): e53ca895a08f51fa6169b1151bf98d30f2b7649a3032aa7a5da7ce142d318100
+APK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e
+Signing cert SHA256: 929ca6807810af26fa7b2afd76065edf3856b6ab9135cc087729f5e5768ef54e
+
+BIP47: PM8TJSefPG6UUssQ7NkVqJtBrp2hgZUHaUXEX9F1kZbmT1N37SjhF9AKnMwh5i6RpcB5yFewqE5pvpHJc5HbFn3CNLPyTUWpkLVSXtA5gVWvPFPtngMt
+-----BEGIN BITCOIN SIGNATURE-----
+Version: Bitcoin-qt (1.0)
+Address: 1DbyRMtbtnjt5WqcMZoGGU725tLKWrpJho
+
+H36X5UkE44e7f4ZNGci0OJ/+Smv/yfvdayvBb8zRxmGVLSOqsaB05YfGjYi1APf+RwrzR6cK2d5n0KvuhMaKsWA=
+-----END BITCOIN SIGNATURE-----

@@ -14,6 +14,10 @@ properties:
     file: ../subflows/open_collection.yaml
     env: { COLLECTION: "My Wallet" }
 - tapOn: { id: "bottom_nav_send" }
+- scrollUntilVisible:
+    element: { id: "composeBtn" }
+    direction: DOWN
+    timeout: 30000
 - extendedWaitUntil: { visible: { id: "composeBtn" }, timeout: 30000 }
 - extendedWaitUntil:
     visible: { id: "totalBTC", text: "[0-9.]+ BTC" }
@@ -26,6 +30,10 @@ properties:
 - tapOn: { id: "totalBTC" }
 - waitForAnimationToEnd: { timeout: 3000 }
 - assertVisible: { id: "btcEditText", text: "${output.avail}", label: "Amount = available" }
+- scrollUntilVisible:
+    element: { id: "composeBtn" }
+    direction: DOWN
+    timeout: 30000
 - extendedWaitUntil:
     visible: { id: "composeBtn", enabled: true }
     timeout: 60000

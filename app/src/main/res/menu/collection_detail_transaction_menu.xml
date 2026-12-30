@@ -16,4 +16,16 @@
         android:title="@string/rescan_xpub_title"
         android:id="@+id/collection_details_transaction_rescan"
         android:visible="true" />
+    <item
+        android:title="@string/gap_probe_menu"
+        android:id="@+id/collection_details_gap_probe"
+        android:visible="true" />
+    <item
+        android:title="@string/gap_probe_menu"
+        android:id="@+id/collection_details_gap_warning"
+        android:visible="false" />
+    <item
+        android:title="@string/gap_forget_menu"
+        android:id="@+id/collection_details_gap_forget"
+        android:visible="false" />
 </menu>

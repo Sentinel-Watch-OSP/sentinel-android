@@ -21,7 +21,8 @@ properties:
 - tapOn: { id: "amountBTC" }
 - inputText: "0.00012345"
 - waitForAnimationToEnd: { timeout: 3000 }
-- assertVisible: { id: "amountSAT", text: "12,?345" }
+# formattedSatValue uses US #,### then replaces "," with a space, so 12345 -> "12 345"
+- assertVisible: { id: "amountSAT", text: "12 345" }
 - hideKeyboard
 - scrollUntilVisible: { element: { id: "receiveQR" }, direction: UP, timeout: 10000 }
 - runScript: { file: ../scripts/js/qr_screen.js, label: "Decode the on-screen QR" }

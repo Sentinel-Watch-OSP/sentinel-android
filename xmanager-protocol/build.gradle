@@ -4,12 +4,6 @@ plugins {
     id "org.jetbrains.kotlin.jvm"
 }
 
-repositories {
-    mavenLocal()
-    maven {url = uri('https://jitpack.io')}
-    mavenCentral()
-}
-
 dependencies {
     implementation 'javax.validation:validation-api:2.0.1.Final'
 }

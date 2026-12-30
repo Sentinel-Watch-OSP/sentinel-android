@@ -1,0 +1,31 @@
+# Navigate to the blue pre-pair dialog and stop. Do not tap View on PayNym
+# or PAIR. A follow-up script records the screen and taps the link itself.
+appId: ${APP_ID}
+name: PAYNYM-SPINNER-NAV
+tags: [p1, dojo, paynym, rc3]
+---
+- runFlow: ../subflows/home.yaml
+- tapOn: { id: "activity_home_menu_network" }
+- extendedWaitUntil: { visible: { id: "network_tor_status" }, timeout: 20000 }
+- tapOn: { id: "networking_dojo_btn" }
+- extendedWaitUntil:
+    visible: { text: "Browse community Dojos (DojoBay.org)" }
+    timeout: 20000
+- tapOn: "Browse community Dojos (DojoBay.org)"
+- runFlow:
+    when: { visible: { text: "Privacy warning" } }
+    commands:
+      - tapOn: { text: "(?i)^continue$" }
+- extendedWaitUntil:
+    visible: { text: "blue" }
+    timeout: 180000
+    label: "Real directory list includes blue"
+- takeScreenshot: PAYNYM-SPINNER-list
+- tapOn: { id: "communityDojoName", text: "blue", label: "Open blue pre-pair (not Signed by)" }
+- extendedWaitUntil:
+    visible: { text: "Connect this Dojo?" }
+    timeout: 15000
+- assertVisible: "View on PayNym"
+- assertVisible: { text: "(?i)don.t pair" }
+- assertVisible: { text: "(?i)^pair$", label: "PAIR is present and must not be tapped" }
+- takeScreenshot: PAYNYM-SPINNER-prepair

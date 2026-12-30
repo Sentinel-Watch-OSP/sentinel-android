@@ -45,6 +45,9 @@ appId: ${APP_ID}
 - tapOn: "More options"
 - tapOn: "View Unspent Outputs"
 - extendedWaitUntil: { visible: { id: "utxo_item" }, timeout: 30000 }
+# Blocked can sit below the first screen of Unspent outputs, so a bare
+# visible: Blocked in the while-condition skips the loop (ZZ-RESTORE).
+- scrollUntilVisible: { element: { text: "Blocked" }, direction: DOWN, timeout: 15000, optional: true }
 - repeat:
     while: { visible: { text: "Blocked" } }
     times: 5
@@ -56,11 +59,17 @@ appId: ${APP_ID}
 - scrollUntilVisible: { element: { text: "Blocked" }, direction: DOWN, timeout: 15000, optional: true }
 - assertNotVisible: { text: "Blocked", label: "No blocked UTXOs left" }
 - runFlow: home_basic.yaml
+# Exact-name deletes (runFlow env is now honored). Then delete any other
+# MaestroT* leftover one at a time. The final assertNotVisible is unchanged.
+- runFlow: { file: delete_test_collection.yaml, env: { TEST_COLLECTION: "MaestroT" } }
+- runFlow: { file: delete_test_collection.yaml, env: { TEST_COLLECTION: "MaestroT-Addr" } }
+- runFlow: { file: delete_test_collection.yaml, env: { TEST_COLLECTION: "MaestroT-44" } }
+- scrollUntilVisible: { element: { id: "rvItemCollectionTitle", text: "MaestroT.*" }, direction: DOWN, timeout: 15000, optional: true }
 - repeat:
     while: { visible: { id: "rvItemCollectionTitle", text: "MaestroT.*" } }
     times: 5
     commands:
-      - runFlow: { file: delete_test_collection.yaml, env: { TEST_COLLECTION: "MaestroT.*" } }
+      - runFlow: delete_one_throwaway.yaml
 - runFlow: home_basic.yaml
 - swipe: { start: "50%, 35%", end: "50%, 85%", duration: 800 }
 - runFlow: wait_sync_idle.yaml

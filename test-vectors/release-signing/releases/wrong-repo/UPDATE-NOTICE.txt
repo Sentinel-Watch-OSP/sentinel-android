@@ -1,0 +1,17 @@
+Sentinel update notice
+Repo: github.com/Sentinel-Watch-OSP/sentinel-android
+Channel: stable
+Version: 6.1.0
+Tag: v6.1.0
+Commit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6
+SHA256(MESSAGE.txt): 44c3a317a44078a6977789e848ecf3fdc958dc216f26e5ecf0de1cef1e54868d
+APK file: Sentinel_v6.1.0_production.apk
+APK bytes: 779
+Issued: 2027-01-15T12:00:00Z
+Expires: 2027-07-14T12:00:00Z
+Security fix: no
+Minimum supported version: 6.0.0
+Signer list: unchanged
+Changelog:
+- In-app updates over Tor, checked against 2 of 3 release signers
+- Test vector release; not a real build

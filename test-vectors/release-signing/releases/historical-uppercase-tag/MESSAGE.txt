@@ -1,0 +1,8 @@
+Sentinel release attestation
+Repo: github.com/Sentinel-Watch-OSP/sentinel-android
+Version: 6.1.0
+Tag: V6.1.0
+Commit: ebf83921b7152303b77ec9e90aa97aa4bdb80cb6
+SHA256(SHA256SUMS): 20f0195cf9a3b9386cbd072f5e68cbde189cc3c2cc84cf368a61277eb0723f2e
+APK SHA256: c87790d1d8a5542ef63dc40df482bbc19d796438fefe79077816e09555858b0e
+Signing cert SHA256: 13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2

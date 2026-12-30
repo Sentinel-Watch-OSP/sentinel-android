@@ -1,0 +1,14 @@
+<vector android:height="24dp" android:tint="#FFFFFF"
+    android:viewportHeight="24.0" android:viewportWidth="24.0"
+    android:width="24dp" xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- #699 device QA verdict on the #667 palm-up redraw: a front-view
+         open hand reads as a stop wall at 16dp no matter which way the
+         palm faced - a silhouette has no palm. Redrawn side on after the
+         classic palm-up hand, facing left per QA: the wrist rides right,
+         four fingers reach left, the thumb is the lower rim of the cup,
+         and the coin drops in from above - the miner's hand reaching
+         toward the transaction to take its cut. Wallet house style:
+         white tint over black fill, 24dp viewport. Provisional until
+         this slice's device QA leg says it reads. -->
+    <path android:fillColor="#FF000000" android:pathData="M5.6,1.3 a2.3,2.3 0 1 0 0,4.6 a2.3,2.3 0 1 0 0,-4.6 Z M12.8,6.8 h-7.4 a1.2,1.2 0 0 0 0,2.4 h7.4 Z M12.8,9.6 h-8.7 a1.2,1.2 0 0 0 0,2.4 h8.7 Z M12.8,12.4 h-8.1 a1.2,1.2 0 0 0 0,2.4 h8.1 Z M12.8,15.2 h-6.2 a1.2,1.2 0 0 0 0,2.4 h6.2 Z M17.4,6.6 h-3 c-1.1,0 -1.6,0.7 -1.6,1.8 v8.1 c0,1 0.6,1.4 1.6,1.4 h3 c1,0 1.6,-0.7 1.6,-1.7 v-7.9 c0,-0.9 -0.6,-1.7 -1.6,-1.7 Z M21.3,13.2 h-3.2 a1.3,1.3 0 0 0 0,2.6 H21.3 a1.3,1.3 0 0 0 0,-2.6 Z M14.2,18.5 h-5.8 a1.2,1.2 0 0 0 0,2.4 h5.8 Z"/>
+</vector>

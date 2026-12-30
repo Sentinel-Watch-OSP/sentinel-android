@@ -76,6 +76,19 @@ object DojoReportedVersion {
     fun pairingGeneration(): Long = generation
 
     /**
+     * #709: runs [block] under the pairing lock, but only while the
+     * pairing is still the one [sentGeneration] was captured from. A
+     * late login or refresh answer whose pairing was cleared or
+     * replaced while it was in flight is dropped: false, nothing
+     * written. Same shape [observe] uses for the version.
+     */
+    fun <T> withPairingCurrent(sentGeneration: Long, block: () -> T): T? =
+        synchronized(lock) {
+            if (sentGeneration != generation) return null
+            block()
+        }
+
+    /**
      * Reads the header off a Dojo answer and saves it if [next] says so, but
      * only if the pairing is still the one [sentGeneration] was taken from.
      * True when it wrote.

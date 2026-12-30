@@ -27,7 +27,11 @@ class PayloadArgumentsTest {
         assertFalse(add.contains("class AddNewPubKeyBottomSheet(private val pubKey"))
 
         val sweep = source("app/src/main/java/com/samourai/sentinel/ui/tools/sweep/SweepPrivKeyFragment.kt")
-        assertTrue(sweep.contains("putString(ARG_PRIVKEY, privKey)"))
+        // #810: the key itself stays in the in-process holder; only the
+        // non-secret session id rides in arguments.
+        assertTrue(sweep.contains("putString(ARG_SESSION, session)"))
+        assertTrue(sweep.contains("SweepKeyHolder.put(session, privKey)"))
+        assertFalse(sweep.contains("putString(ARG_PRIVKEY"))
         assertTrue(sweep.contains("findFragmentByTag(\"f0\")"))
         assertTrue(sweep.contains("class SweepKeyEntryFragment"))
         assertFalse(sweep.contains("class SweepPrivKeyFragment(private val privKey"))

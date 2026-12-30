@@ -12,9 +12,9 @@ properties:
     file: ../subflows/paste_pubkey.yaml
     env: { KEY: "${VPUB_D}" }
 - waitForAnimationToEnd: { timeout: 5000 }
-- extendedWaitUntil: { visible: { id: "createNewCollection" }, timeout: 30000 }
+- runFlow: ../subflows/wait_choose_collection.yaml
 - runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: PAIR-08-choose, optional: true } } ] }
-- assertVisible: { text: "Cold Storage", below: { id: "createNewCollection" } }
-- assertNotVisible: { text: "My Wallet", below: { id: "createNewCollection" } }
+- assertVisible: { text: "Cold Storage", below: { text: "Choose collection" } }
+- assertNotVisible: { text: "My Wallet", below: { text: "Choose collection" } }
 - back
 - runFlow: ../subflows/home_basic.yaml

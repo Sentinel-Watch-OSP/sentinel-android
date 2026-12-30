@@ -6,6 +6,9 @@ import com.google.gson.Strictness
 import com.google.gson.internal.bind.TypeAdapters
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
+import com.samourai.sentinel.helpers.JsonSource
+import com.samourai.sentinel.helpers.SafeJson
+import com.samourai.sentinel.helpers.UnsafeJsonException
 import com.samourai.sentinel.helpers.gson
 import java.io.StringReader
 
@@ -57,11 +60,32 @@ internal object DojoBayJson {
     }
 
     /** One JSON value and nothing after it, or null. */
-    fun parseTree(text: String): JsonElement? = read(text) { TypeAdapters.JSON_ELEMENT.read(it) }
+    fun parseTree(text: String): JsonElement? =
+        if (!withinValueCap(text)) null else read(text) { TypeAdapters.JSON_ELEMENT.read(it) }
 
     /** [text] as a [T], read by [with]'s adapter on the strict reader; null if it isn't one strict JSON value. */
     fun <T> parse(text: String, type: Class<T>, with: Gson = gson): T? =
-        read(text) { with.getAdapter(type).read(it) }
+        if (!withinValueCap(text)) null else read(text) { with.getAdapter(type).read(it) }
+
+    /**
+     * #578 / #575: the byte cap alone let a 2 MiB directory of tiny values
+     * (`[0,0,...]`, `[{},{},...]`) build a tree of 80 MiB or more. Before
+     * a tree or model is built, [SafeJson.screen] walks the text once,
+     * iteratively, and refuses more than [SafeJson.MAX_JSON_VALUES] values
+     * (and anything deeper than [NESTING_LIMIT]), so nothing is allocated
+     * per value. A real directory of [CommunityDojoRepository.MAX_LISTINGS]
+     * listings is a few thousand values. [stream] skips values instead of
+     * keeping them and is not capped here.
+     */
+    private fun withinValueCap(text: String): Boolean {
+        if (text.length > SafeJson.LOCAL_BACKUP_MAX_BYTES) return false
+        return try {
+            SafeJson.screen(text, JsonSource.NETWORK, SafeJson.LOCAL_BACKUP_MAX_BYTES)
+            true
+        } catch (_: UnsafeJsonException) {
+            false
+        }
+    }
 
     /**
      * [block] reads one strict JSON value from the reader itself (pulling

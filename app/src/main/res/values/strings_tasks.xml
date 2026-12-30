@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tasks screens. Nothing here may name the wallet, its package or its version. -->
+<resources>
+    <string name="tasks_app_name" translatable="false">Tasks</string>
+    <string name="tasks_view_today">Today</string>
+    <string name="tasks_view_tomorrow">Tomorrow</string>
+    <string name="tasks_view_upcoming">Upcoming</string>
+    <string name="tasks_view_backlog">Backlog</string>
+    <string name="tasks_progress">%1$d of %2$d done</string>
+    <string name="tasks_add_hint">Add a task</string>
+    <string name="tasks_empty">Nothing here yet</string>
+    <string name="tasks_sheet_add">Add task</string>
+    <string name="tasks_sheet_edit">Edit task</string>
+    <string name="tasks_field_title">Title</string>
+    <string name="tasks_due">Due</string>
+    <string name="tasks_due_today">Today</string>
+    <string name="tasks_due_tomorrow">Tomorrow</string>
+    <string name="tasks_due_pick">Pick date</string>
+    <string name="tasks_due_none">None</string>
+    <string name="tasks_priority">Priority</string>
+    <string name="tasks_priority_high">High</string>
+    <string name="tasks_priority_medium">Medium</string>
+    <string name="tasks_priority_low">Low</string>
+    <string name="tasks_save_task">Save task</string>
+    <string name="tasks_save_changes">Save changes</string>
+    <string name="tasks_delete">Delete</string>
+    <string name="tasks_deleted">Task deleted</string>
+    <string name="tasks_undo">Undo</string>
+    <string name="tasks_clear_completed">Clear completed</string>
+    <string name="tasks_cleared">Cleared %1$d completed</string>
+    <string name="tasks_overdue">Due %1$s</string>
+    <string name="tasks_import">Import tasks</string>
+    <string name="tasks_export">Export tasks</string>
+    <plurals name="tasks_exported">
+        <item quantity="one">Exported %1$d task</item>
+        <item quantity="other">Exported %1$d tasks</item>
+    </plurals>
+    <plurals name="tasks_imported">
+        <item quantity="one">Imported %1$d task.</item>
+        <item quantity="other">Imported %1$d tasks.</item>
+    </plurals>
+    <plurals name="tasks_import_skipped">
+        <item quantity="one">Skipped %1$d that was already on the list.</item>
+        <item quantity="other">Skipped %1$d that were already on the list.</item>
+    </plurals>
+    <string name="tasks_import_failed">Couldn\'t import this file</string>
+    <string name="tasks_export_failed">Couldn\'t export tasks</string>
+    <string name="tasks_mark_done">Mark done</string>
+    <string name="tasks_mark_not_done">Mark not done</string>
+</resources>

@@ -16,11 +16,14 @@ appId: ${APP_ID}
             camera: allow
 - runFlow: unlock.yaml
 - runFlow: dismiss_anr.yaml
+# At most a few Back + unlock attempts. Combined with unlock.yaml's old 90s
+# optional wait this used to run for ~15 min before "Home is showing" failed
+# (SET-01/05/06, COL-12 on the RC3 run).
 - repeat:
     while:
       notVisible:
         id: "fab"
-    times: 6
+    times: 4
     commands:
       - runFlow: dismiss_anr.yaml
       - runFlow:
@@ -30,7 +33,14 @@ appId: ${APP_ID}
           commands:
             - back
             - waitForAnimationToEnd:
-                timeout: 3000
+                timeout: 2000
+      - runFlow:
+          when:
+            visible:
+              text: "(?i)are you sure you want to exit sentinel\\?"
+          commands:
+            - tapOn:
+                text: "(?i)no"
       - runFlow:
           when:
             notVisible:
@@ -52,5 +62,5 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible:
       id: "fab"
-    timeout: 60000
+    timeout: 20000
     label: "Home is showing"

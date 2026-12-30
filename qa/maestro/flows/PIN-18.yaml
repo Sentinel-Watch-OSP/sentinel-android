@@ -6,9 +6,8 @@ tags:
 - pin
 - lock
 - settings
-- known-fixed
 properties:
-  plan: 'PIN-18: Set a throwaway PIN, then remove it in the SAME Settings visit: pad opens on the first tap, one Back leaves Settings (crash guard for #440/#439)'
+  plan: 'PIN-18: Set a throwaway PIN and remove it in the SAME Settings visit: pad opens on the first tap, one Back leaves Settings; then restore the fixture PIN'
   expect: pass
   known: A midway failure leaves the app PIN-less or on the throwaway PIN; restore_baseline does not touch the PIN, so that state needs a manual fix
 ---
@@ -23,7 +22,153 @@ properties:
 - extendedWaitUntil:
     visible: { id: "lockScreenText", text: "Enter current pin code" }
     timeout: 15000
-- runFlow: ../subflows/unlock.yaml
+# Remove the fixture PIN on the visible pad
+- copyTextFrom:
+    id: "ta"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key ta"
+- evalScript:
+    script: "${output.pk_a = maestro.copiedText}"
+    label: "Store label of ta"
+- copyTextFrom:
+    id: "tb"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key tb"
+- evalScript:
+    script: "${output.pk_b = maestro.copiedText}"
+    label: "Store label of tb"
+- copyTextFrom:
+    id: "tc"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key tc"
+- evalScript:
+    script: "${output.pk_c = maestro.copiedText}"
+    label: "Store label of tc"
+- copyTextFrom:
+    id: "td"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key td"
+- evalScript:
+    script: "${output.pk_d = maestro.copiedText}"
+    label: "Store label of td"
+- copyTextFrom:
+    id: "te"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key te"
+- evalScript:
+    script: "${output.pk_e = maestro.copiedText}"
+    label: "Store label of te"
+- copyTextFrom:
+    id: "tf"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key tf"
+- evalScript:
+    script: "${output.pk_f = maestro.copiedText}"
+    label: "Store label of tf"
+- copyTextFrom:
+    id: "tg"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key tg"
+- evalScript:
+    script: "${output.pk_g = maestro.copiedText}"
+    label: "Store label of tg"
+- copyTextFrom:
+    id: "th"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key th"
+- evalScript:
+    script: "${output.pk_h = maestro.copiedText}"
+    label: "Store label of th"
+- copyTextFrom:
+    id: "ti"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key ti"
+- evalScript:
+    script: "${output.pk_i = maestro.copiedText}"
+    label: "Store label of ti"
+- copyTextFrom:
+    id: "tj"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key tj"
+- evalScript:
+    script: "${output.pk_j = maestro.copiedText}"
+    label: "Store label of tj"
+- runScript:
+    file: ../scripts/js/pin_map.js
+    env:
+      PIN: "${MAESTRO_SENTINEL_PIN}"
+    label: "Map PIN digits to visible pad keys (ids only)"
+- assertTrue:
+    condition: ${output.pinMapOk}
+    label: "Visible pad layout mapped for the expected length"
+- runFlow:
+    when:
+      true: ${output.pinLen > 0}
+    commands:
+      - tapOn:
+          id: "${output.pinKey0}"
+          below: { text: "Enter current pin code" }
+          label: "Tap PIN position 1 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 1}
+    commands:
+      - tapOn:
+          id: "${output.pinKey1}"
+          below: { text: "Enter current pin code" }
+          label: "Tap PIN position 2 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 2}
+    commands:
+      - tapOn:
+          id: "${output.pinKey2}"
+          below: { text: "Enter current pin code" }
+          label: "Tap PIN position 3 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 3}
+    commands:
+      - tapOn:
+          id: "${output.pinKey3}"
+          below: { text: "Enter current pin code" }
+          label: "Tap PIN position 4 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 4}
+    commands:
+      - tapOn:
+          id: "${output.pinKey4}"
+          below: { text: "Enter current pin code" }
+          label: "Tap PIN position 5 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 5}
+    commands:
+      - tapOn:
+          id: "${output.pinKey5}"
+          below: { text: "Enter current pin code" }
+          label: "Tap PIN position 6 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 6}
+    commands:
+      - tapOn:
+          id: "${output.pinKey6}"
+          below: { text: "Enter current pin code" }
+          label: "Tap PIN position 7 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 7}
+    commands:
+      - tapOn:
+          id: "${output.pinKey7}"
+          below: { text: "Enter current pin code" }
+          label: "Tap PIN position 8 on the visible pad"
+- tapOn:
+    id: "tconfirm"
+    below: { text: "Enter current pin code" }
+    label: "Confirm on the visible pad"
 - extendedWaitUntil:
     visible:
       containsChild: { id: "android:id/widget_frame", containsChild: { id: "android:id/checkbox", checked: false } }
@@ -31,7 +176,7 @@ properties:
     timeout: 180000
     label: "User PIN code turns off"
 
-# throwaway set flow - its confirm tap is the crash site of #440
+# throwaway set / confirm, typed on the visible top-most pad only
 - evalScript:
     script: "${output.p2 = (String(MAESTRO_SENTINEL_PIN).indexOf('13579') === 0) ? '24680' : '13579'}"
     label: "Pick a 5-digit throwaway PIN (never the real one)"
@@ -39,41 +184,309 @@ properties:
 - extendedWaitUntil:
     visible: { id: "lockScreenText", text: "Enter new pin code" }
     timeout: 15000
+# Set the throwaway PIN on the visible pad
+- copyTextFrom:
+    id: "ta"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key ta"
 - evalScript:
-    script: ${output.k = 0}
-    label: "reset key index"
-- repeat:
-    times: 5
+    script: "${output.pk_a = maestro.copiedText}"
+    label: "Store label of ta"
+- copyTextFrom:
+    id: "tb"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key tb"
+- evalScript:
+    script: "${output.pk_b = maestro.copiedText}"
+    label: "Store label of tb"
+- copyTextFrom:
+    id: "tc"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key tc"
+- evalScript:
+    script: "${output.pk_c = maestro.copiedText}"
+    label: "Store label of tc"
+- copyTextFrom:
+    id: "td"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key td"
+- evalScript:
+    script: "${output.pk_d = maestro.copiedText}"
+    label: "Store label of td"
+- copyTextFrom:
+    id: "te"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key te"
+- evalScript:
+    script: "${output.pk_e = maestro.copiedText}"
+    label: "Store label of te"
+- copyTextFrom:
+    id: "tf"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key tf"
+- evalScript:
+    script: "${output.pk_f = maestro.copiedText}"
+    label: "Store label of tf"
+- copyTextFrom:
+    id: "tg"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key tg"
+- evalScript:
+    script: "${output.pk_g = maestro.copiedText}"
+    label: "Store label of tg"
+- copyTextFrom:
+    id: "th"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key th"
+- evalScript:
+    script: "${output.pk_h = maestro.copiedText}"
+    label: "Store label of th"
+- copyTextFrom:
+    id: "ti"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key ti"
+- evalScript:
+    script: "${output.pk_i = maestro.copiedText}"
+    label: "Store label of ti"
+- copyTextFrom:
+    id: "tj"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key tj"
+- evalScript:
+    script: "${output.pk_j = maestro.copiedText}"
+    label: "Store label of tj"
+- runScript:
+    file: ../scripts/js/pin_map.js
+    env:
+      PIN: "${output.p2}"
+    label: "Map PIN digits to visible pad keys (ids only)"
+- assertTrue:
+    condition: ${output.pinMapOk}
+    label: "Visible pad layout mapped for the expected length"
+- runFlow:
+    when:
+      true: ${output.pinLen > 0}
     commands:
       - tapOn:
-          id: "t[a-j]"
-          text: ${String(output.p2).charAt(output.k)}
-          label: "Throwaway PIN key"
-      - evalScript:
-          script: ${output.k = output.k + 1}
-          label: "next key"
-- tapOn: { id: "tconfirm", label: "Confirm the set pad" }
+          id: "${output.pinKey0}"
+          below: { text: "Enter new pin code" }
+          label: "Tap PIN position 1 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 1}
+    commands:
+      - tapOn:
+          id: "${output.pinKey1}"
+          below: { text: "Enter new pin code" }
+          label: "Tap PIN position 2 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 2}
+    commands:
+      - tapOn:
+          id: "${output.pinKey2}"
+          below: { text: "Enter new pin code" }
+          label: "Tap PIN position 3 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 3}
+    commands:
+      - tapOn:
+          id: "${output.pinKey3}"
+          below: { text: "Enter new pin code" }
+          label: "Tap PIN position 4 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 4}
+    commands:
+      - tapOn:
+          id: "${output.pinKey4}"
+          below: { text: "Enter new pin code" }
+          label: "Tap PIN position 5 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 5}
+    commands:
+      - tapOn:
+          id: "${output.pinKey5}"
+          below: { text: "Enter new pin code" }
+          label: "Tap PIN position 6 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 6}
+    commands:
+      - tapOn:
+          id: "${output.pinKey6}"
+          below: { text: "Enter new pin code" }
+          label: "Tap PIN position 7 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 7}
+    commands:
+      - tapOn:
+          id: "${output.pinKey7}"
+          below: { text: "Enter new pin code" }
+          label: "Tap PIN position 8 on the visible pad"
+- tapOn:
+    id: "tconfirm"
+    below: { text: "Enter new pin code" }
+    label: "Confirm on the visible pad"
+
 - extendedWaitUntil:
     visible: { id: "lockScreenText", text: "Please Re-Enter Pin Code" }
     timeout: 15000
+# Confirm the throwaway PIN on the visible (top) pad
+- copyTextFrom:
+    id: "ta"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key ta"
 - evalScript:
-    script: ${output.k = 0}
-    label: "reset key index"
-- repeat:
-    times: 5
+    script: "${output.pk_a = maestro.copiedText}"
+    label: "Store label of ta"
+- copyTextFrom:
+    id: "tb"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key tb"
+- evalScript:
+    script: "${output.pk_b = maestro.copiedText}"
+    label: "Store label of tb"
+- copyTextFrom:
+    id: "tc"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key tc"
+- evalScript:
+    script: "${output.pk_c = maestro.copiedText}"
+    label: "Store label of tc"
+- copyTextFrom:
+    id: "td"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key td"
+- evalScript:
+    script: "${output.pk_d = maestro.copiedText}"
+    label: "Store label of td"
+- copyTextFrom:
+    id: "te"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key te"
+- evalScript:
+    script: "${output.pk_e = maestro.copiedText}"
+    label: "Store label of te"
+- copyTextFrom:
+    id: "tf"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key tf"
+- evalScript:
+    script: "${output.pk_f = maestro.copiedText}"
+    label: "Store label of tf"
+- copyTextFrom:
+    id: "tg"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key tg"
+- evalScript:
+    script: "${output.pk_g = maestro.copiedText}"
+    label: "Store label of tg"
+- copyTextFrom:
+    id: "th"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key th"
+- evalScript:
+    script: "${output.pk_h = maestro.copiedText}"
+    label: "Store label of th"
+- copyTextFrom:
+    id: "ti"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key ti"
+- evalScript:
+    script: "${output.pk_i = maestro.copiedText}"
+    label: "Store label of ti"
+- copyTextFrom:
+    id: "tj"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key tj"
+- evalScript:
+    script: "${output.pk_j = maestro.copiedText}"
+    label: "Store label of tj"
+- runScript:
+    file: ../scripts/js/pin_map.js
+    env:
+      PIN: "${output.p2}"
+    label: "Map PIN digits to visible pad keys (ids only)"
+- assertTrue:
+    condition: ${output.pinMapOk}
+    label: "Visible pad layout mapped for the expected length"
+- runFlow:
+    when:
+      true: ${output.pinLen > 0}
     commands:
       - tapOn:
-          id: "t[a-j]"
-          text: ${String(output.p2).charAt(output.k)}
-          label: "Throwaway PIN key again"
-      - evalScript:
-          script: ${output.k = output.k + 1}
-          label: "next key"
-- tapOn: { id: "tconfirm", label: "Confirm the confirm pad (crash site of #440)" }
+          id: "${output.pinKey0}"
+          below: { text: "Please Re-Enter Pin Code" }
+          label: "Tap PIN position 1 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 1}
+    commands:
+      - tapOn:
+          id: "${output.pinKey1}"
+          below: { text: "Please Re-Enter Pin Code" }
+          label: "Tap PIN position 2 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 2}
+    commands:
+      - tapOn:
+          id: "${output.pinKey2}"
+          below: { text: "Please Re-Enter Pin Code" }
+          label: "Tap PIN position 3 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 3}
+    commands:
+      - tapOn:
+          id: "${output.pinKey3}"
+          below: { text: "Please Re-Enter Pin Code" }
+          label: "Tap PIN position 4 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 4}
+    commands:
+      - tapOn:
+          id: "${output.pinKey4}"
+          below: { text: "Please Re-Enter Pin Code" }
+          label: "Tap PIN position 5 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 5}
+    commands:
+      - tapOn:
+          id: "${output.pinKey5}"
+          below: { text: "Please Re-Enter Pin Code" }
+          label: "Tap PIN position 6 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 6}
+    commands:
+      - tapOn:
+          id: "${output.pinKey6}"
+          below: { text: "Please Re-Enter Pin Code" }
+          label: "Tap PIN position 7 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 7}
+    commands:
+      - tapOn:
+          id: "${output.pinKey7}"
+          below: { text: "Please Re-Enter Pin Code" }
+          label: "Tap PIN position 8 on the visible pad"
+- tapOn:
+    id: "tconfirm"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Confirm on the visible pad"
+
 - extendedWaitUntil:
     notVisible: { id: "lockScreenText" }
     timeout: 15000
-    label: "Both pads closed after the confirm (no #440 freeze)"
+    label: "Both pads closed after the confirm"
 - extendedWaitUntil:
     visible:
       containsChild: { id: "android:id/widget_frame", containsChild: { id: "android:id/checkbox", checked: true } }
@@ -82,26 +495,159 @@ properties:
     label: "User PIN code turns on"
 
 - runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: PIN-18-set, optional: true } } ] }
-# #433 core: toggle OFF in the SAME visit - the pad must open on the FIRST tap
+# toggle OFF in the SAME visit - the pad must open on the FIRST tap
 - tapOn: "User PIN code"
 - extendedWaitUntil:
     visible: { id: "lockScreenText", text: "Enter current pin code" }
     timeout: 15000
     label: "Remove pad opens on the first tap (no ghost record)"
+# Remove the throwaway PIN on the visible pad
+- copyTextFrom:
+    id: "ta"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key ta"
 - evalScript:
-    script: ${output.k = 0}
-    label: "reset key index"
-- repeat:
-    times: 5
+    script: "${output.pk_a = maestro.copiedText}"
+    label: "Store label of ta"
+- copyTextFrom:
+    id: "tb"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key tb"
+- evalScript:
+    script: "${output.pk_b = maestro.copiedText}"
+    label: "Store label of tb"
+- copyTextFrom:
+    id: "tc"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key tc"
+- evalScript:
+    script: "${output.pk_c = maestro.copiedText}"
+    label: "Store label of tc"
+- copyTextFrom:
+    id: "td"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key td"
+- evalScript:
+    script: "${output.pk_d = maestro.copiedText}"
+    label: "Store label of td"
+- copyTextFrom:
+    id: "te"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key te"
+- evalScript:
+    script: "${output.pk_e = maestro.copiedText}"
+    label: "Store label of te"
+- copyTextFrom:
+    id: "tf"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key tf"
+- evalScript:
+    script: "${output.pk_f = maestro.copiedText}"
+    label: "Store label of tf"
+- copyTextFrom:
+    id: "tg"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key tg"
+- evalScript:
+    script: "${output.pk_g = maestro.copiedText}"
+    label: "Store label of tg"
+- copyTextFrom:
+    id: "th"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key th"
+- evalScript:
+    script: "${output.pk_h = maestro.copiedText}"
+    label: "Store label of th"
+- copyTextFrom:
+    id: "ti"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key ti"
+- evalScript:
+    script: "${output.pk_i = maestro.copiedText}"
+    label: "Store label of ti"
+- copyTextFrom:
+    id: "tj"
+    below: { text: "Enter current pin code" }
+    label: "Read visible pad key tj"
+- evalScript:
+    script: "${output.pk_j = maestro.copiedText}"
+    label: "Store label of tj"
+- runScript:
+    file: ../scripts/js/pin_map.js
+    env:
+      PIN: "${output.p2}"
+    label: "Map PIN digits to visible pad keys (ids only)"
+- assertTrue:
+    condition: ${output.pinMapOk}
+    label: "Visible pad layout mapped for the expected length"
+- runFlow:
+    when:
+      true: ${output.pinLen > 0}
     commands:
       - tapOn:
-          id: "t[a-j]"
-          text: ${String(output.p2).charAt(output.k)}
-          label: "Throwaway PIN key"
-      - evalScript:
-          script: ${output.k = output.k + 1}
-          label: "next key"
-- tapOn: { id: "tconfirm", label: "Confirm remove" }
+          id: "${output.pinKey0}"
+          below: { text: "Enter current pin code" }
+          label: "Tap PIN position 1 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 1}
+    commands:
+      - tapOn:
+          id: "${output.pinKey1}"
+          below: { text: "Enter current pin code" }
+          label: "Tap PIN position 2 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 2}
+    commands:
+      - tapOn:
+          id: "${output.pinKey2}"
+          below: { text: "Enter current pin code" }
+          label: "Tap PIN position 3 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 3}
+    commands:
+      - tapOn:
+          id: "${output.pinKey3}"
+          below: { text: "Enter current pin code" }
+          label: "Tap PIN position 4 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 4}
+    commands:
+      - tapOn:
+          id: "${output.pinKey4}"
+          below: { text: "Enter current pin code" }
+          label: "Tap PIN position 5 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 5}
+    commands:
+      - tapOn:
+          id: "${output.pinKey5}"
+          below: { text: "Enter current pin code" }
+          label: "Tap PIN position 6 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 6}
+    commands:
+      - tapOn:
+          id: "${output.pinKey6}"
+          below: { text: "Enter current pin code" }
+          label: "Tap PIN position 7 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 7}
+    commands:
+      - tapOn:
+          id: "${output.pinKey7}"
+          below: { text: "Enter current pin code" }
+          label: "Tap PIN position 8 on the visible pad"
+- tapOn:
+    id: "tconfirm"
+    below: { text: "Enter current pin code" }
+    label: "Confirm on the visible pad"
 - extendedWaitUntil:
     visible:
       containsChild: { id: "android:id/widget_frame", containsChild: { id: "android:id/checkbox", checked: false } }
@@ -122,42 +668,305 @@ properties:
 - extendedWaitUntil:
     visible: { id: "lockScreenText", text: "Enter new pin code" }
     timeout: 15000
+# Set the fixture PIN on the visible pad
+- copyTextFrom:
+    id: "ta"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key ta"
 - evalScript:
-    script: ${output.pinIdx = 0; output.pinLen = String(MAESTRO_SENTINEL_PIN).length}
-    label: "Prepare fixture PIN entry"
-- repeat:
-    times: ${output.pinLen}
+    script: "${output.pk_a = maestro.copiedText}"
+    label: "Store label of ta"
+- copyTextFrom:
+    id: "tb"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key tb"
+- evalScript:
+    script: "${output.pk_b = maestro.copiedText}"
+    label: "Store label of tb"
+- copyTextFrom:
+    id: "tc"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key tc"
+- evalScript:
+    script: "${output.pk_c = maestro.copiedText}"
+    label: "Store label of tc"
+- copyTextFrom:
+    id: "td"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key td"
+- evalScript:
+    script: "${output.pk_d = maestro.copiedText}"
+    label: "Store label of td"
+- copyTextFrom:
+    id: "te"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key te"
+- evalScript:
+    script: "${output.pk_e = maestro.copiedText}"
+    label: "Store label of te"
+- copyTextFrom:
+    id: "tf"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key tf"
+- evalScript:
+    script: "${output.pk_f = maestro.copiedText}"
+    label: "Store label of tf"
+- copyTextFrom:
+    id: "tg"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key tg"
+- evalScript:
+    script: "${output.pk_g = maestro.copiedText}"
+    label: "Store label of tg"
+- copyTextFrom:
+    id: "th"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key th"
+- evalScript:
+    script: "${output.pk_h = maestro.copiedText}"
+    label: "Store label of th"
+- copyTextFrom:
+    id: "ti"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key ti"
+- evalScript:
+    script: "${output.pk_i = maestro.copiedText}"
+    label: "Store label of ti"
+- copyTextFrom:
+    id: "tj"
+    below: { text: "Enter new pin code" }
+    label: "Read visible pad key tj"
+- evalScript:
+    script: "${output.pk_j = maestro.copiedText}"
+    label: "Store label of tj"
+- runScript:
+    file: ../scripts/js/pin_map.js
+    env:
+      PIN: "${MAESTRO_SENTINEL_PIN}"
+    label: "Map PIN digits to visible pad keys (ids only)"
+- assertTrue:
+    condition: ${output.pinMapOk}
+    label: "Visible pad layout mapped for the expected length"
+- runFlow:
+    when:
+      true: ${output.pinLen > 0}
     commands:
       - tapOn:
-          id: "t[a-j]"
-          text: ${String(MAESTRO_SENTINEL_PIN).charAt(output.pinIdx)}
-          label: "Fixture PIN key"
-      - evalScript:
-          script: ${output.pinIdx = output.pinIdx + 1}
-          label: "Next PIN key"
+          id: "${output.pinKey0}"
+          below: { text: "Enter new pin code" }
+          label: "Tap PIN position 1 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 1}
+    commands:
+      - tapOn:
+          id: "${output.pinKey1}"
+          below: { text: "Enter new pin code" }
+          label: "Tap PIN position 2 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 2}
+    commands:
+      - tapOn:
+          id: "${output.pinKey2}"
+          below: { text: "Enter new pin code" }
+          label: "Tap PIN position 3 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 3}
+    commands:
+      - tapOn:
+          id: "${output.pinKey3}"
+          below: { text: "Enter new pin code" }
+          label: "Tap PIN position 4 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 4}
+    commands:
+      - tapOn:
+          id: "${output.pinKey4}"
+          below: { text: "Enter new pin code" }
+          label: "Tap PIN position 5 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 5}
+    commands:
+      - tapOn:
+          id: "${output.pinKey5}"
+          below: { text: "Enter new pin code" }
+          label: "Tap PIN position 6 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 6}
+    commands:
+      - tapOn:
+          id: "${output.pinKey6}"
+          below: { text: "Enter new pin code" }
+          label: "Tap PIN position 7 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 7}
+    commands:
+      - tapOn:
+          id: "${output.pinKey7}"
+          below: { text: "Enter new pin code" }
+          label: "Tap PIN position 8 on the visible pad"
 - tapOn:
     id: "tconfirm"
-    label: "Confirm the pad"
+    below: { text: "Enter new pin code" }
+    label: "Confirm on the visible pad"
+
 - extendedWaitUntil:
     visible: { id: "lockScreenText", text: "Please Re-Enter Pin Code" }
     timeout: 15000
     label: "Confirm pad up (restore)"
+# Confirm the fixture PIN on the visible (top) pad
+- copyTextFrom:
+    id: "ta"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key ta"
 - evalScript:
-    script: ${output.pinIdx = 0; output.pinLen = String(MAESTRO_SENTINEL_PIN).length}
-    label: "Prepare fixture PIN entry"
-- repeat:
-    times: ${output.pinLen}
+    script: "${output.pk_a = maestro.copiedText}"
+    label: "Store label of ta"
+- copyTextFrom:
+    id: "tb"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key tb"
+- evalScript:
+    script: "${output.pk_b = maestro.copiedText}"
+    label: "Store label of tb"
+- copyTextFrom:
+    id: "tc"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key tc"
+- evalScript:
+    script: "${output.pk_c = maestro.copiedText}"
+    label: "Store label of tc"
+- copyTextFrom:
+    id: "td"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key td"
+- evalScript:
+    script: "${output.pk_d = maestro.copiedText}"
+    label: "Store label of td"
+- copyTextFrom:
+    id: "te"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key te"
+- evalScript:
+    script: "${output.pk_e = maestro.copiedText}"
+    label: "Store label of te"
+- copyTextFrom:
+    id: "tf"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key tf"
+- evalScript:
+    script: "${output.pk_f = maestro.copiedText}"
+    label: "Store label of tf"
+- copyTextFrom:
+    id: "tg"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key tg"
+- evalScript:
+    script: "${output.pk_g = maestro.copiedText}"
+    label: "Store label of tg"
+- copyTextFrom:
+    id: "th"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key th"
+- evalScript:
+    script: "${output.pk_h = maestro.copiedText}"
+    label: "Store label of th"
+- copyTextFrom:
+    id: "ti"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key ti"
+- evalScript:
+    script: "${output.pk_i = maestro.copiedText}"
+    label: "Store label of ti"
+- copyTextFrom:
+    id: "tj"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Read visible pad key tj"
+- evalScript:
+    script: "${output.pk_j = maestro.copiedText}"
+    label: "Store label of tj"
+- runScript:
+    file: ../scripts/js/pin_map.js
+    env:
+      PIN: "${MAESTRO_SENTINEL_PIN}"
+    label: "Map PIN digits to visible pad keys (ids only)"
+- assertTrue:
+    condition: ${output.pinMapOk}
+    label: "Visible pad layout mapped for the expected length"
+- runFlow:
+    when:
+      true: ${output.pinLen > 0}
     commands:
       - tapOn:
-          id: "t[a-j]"
-          text: ${String(MAESTRO_SENTINEL_PIN).charAt(output.pinIdx)}
-          label: "Fixture PIN key"
-      - evalScript:
-          script: ${output.pinIdx = output.pinIdx + 1}
-          label: "Next PIN key"
+          id: "${output.pinKey0}"
+          below: { text: "Please Re-Enter Pin Code" }
+          label: "Tap PIN position 1 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 1}
+    commands:
+      - tapOn:
+          id: "${output.pinKey1}"
+          below: { text: "Please Re-Enter Pin Code" }
+          label: "Tap PIN position 2 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 2}
+    commands:
+      - tapOn:
+          id: "${output.pinKey2}"
+          below: { text: "Please Re-Enter Pin Code" }
+          label: "Tap PIN position 3 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 3}
+    commands:
+      - tapOn:
+          id: "${output.pinKey3}"
+          below: { text: "Please Re-Enter Pin Code" }
+          label: "Tap PIN position 4 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 4}
+    commands:
+      - tapOn:
+          id: "${output.pinKey4}"
+          below: { text: "Please Re-Enter Pin Code" }
+          label: "Tap PIN position 5 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 5}
+    commands:
+      - tapOn:
+          id: "${output.pinKey5}"
+          below: { text: "Please Re-Enter Pin Code" }
+          label: "Tap PIN position 6 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 6}
+    commands:
+      - tapOn:
+          id: "${output.pinKey6}"
+          below: { text: "Please Re-Enter Pin Code" }
+          label: "Tap PIN position 7 on the visible pad"
+- runFlow:
+    when:
+      true: ${output.pinLen > 7}
+    commands:
+      - tapOn:
+          id: "${output.pinKey7}"
+          below: { text: "Please Re-Enter Pin Code" }
+          label: "Tap PIN position 8 on the visible pad"
 - tapOn:
     id: "tconfirm"
-    label: "Confirm the pad"
+    below: { text: "Please Re-Enter Pin Code" }
+    label: "Confirm on the visible pad"
 - extendedWaitUntil:
     visible:
       containsChild: { id: "android:id/widget_frame", containsChild: { id: "android:id/checkbox", checked: true } }

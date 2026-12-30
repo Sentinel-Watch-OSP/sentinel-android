@@ -13,6 +13,7 @@ import androidx.viewpager2.widget.ViewPager2
 import com.samourai.sentinel.R
 import com.samourai.sentinel.core.access.AccessFactory
 import com.samourai.sentinel.data.db.SentinelCollectionStore
+import com.samourai.sentinel.test.LiveActivities
 import com.samourai.sentinel.ui.dojo.DojoConfigureBottomSheet
 import com.samourai.sentinel.ui.dojo.DojoCredentialsBottomSheet
 import com.samourai.sentinel.ui.dojo.DojoUtility
@@ -56,6 +57,8 @@ import java.io.File
 @Config(sdk = [34])
 class DisplaySecurePolicyTest {
 
+    private val activities = LiveActivities()
+
     private companion object {
         const val API_KEY = "synthetic-node-key"
         const val PAIRING_JSON =
@@ -83,6 +86,7 @@ class DisplaySecurePolicyTest {
         prefs.pinKeyMaterial = ""
         prefs.pinEnabled = false
         prefs.displaySecure = false
+        prefs.hideAsTasks = false
         DojoUtility.skipAsyncPayloadRead = false
         savedAdmitted = sessionAdmitted()
         val access = AccessFactory.getInstance(app)
@@ -101,20 +105,24 @@ class DisplaySecurePolicyTest {
 
     @After
     fun tearDown() {
-        controller?.pause()?.stop()?.destroy()
-        controller = null
-        prefs.displaySecure = savedSecure
-        prefs.pinHash = savedPinHash
-        prefs.pinKeyMaterial = savedPinKey
-        prefs.pinEnabled = savedPinEnabled
-        sessionAdmitted(savedAdmitted)
-        DojoUtility.skipAsyncPayloadRead = false
-        if (GlobalContext.getOrNull() != null) stopKoin()
+        try {
+            activities.closeAll()
+        } finally {
+            controller = null
+            prefs.displaySecure = savedSecure
+            prefs.hideAsTasks = false
+            prefs.pinHash = savedPinHash
+            prefs.pinKeyMaterial = savedPinKey
+            prefs.pinEnabled = savedPinEnabled
+            sessionAdmitted(savedAdmitted)
+            DojoUtility.skipAsyncPayloadRead = false
+            if (GlobalContext.getOrNull() != null) stopKoin()
+        }
     }
 
     @Test
     fun `policy sets and clears only the secure flag`() {
-        val window = Robolectric.buildActivity(Activity::class.java).setup().get().window
+        val window = activities.track(Robolectric.buildActivity(Activity::class.java)).setup().get().window
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.applyScreenshotPolicy(true)
         assertTrue(window.isScreenshotBlocked())
@@ -143,6 +151,30 @@ class DisplaySecurePolicyTest {
 
         prefs.displaySecure = true
         controller!!.pause().resume()
+        assertTrue(activity.window.isScreenshotBlocked())
+    }
+
+    @Test
+    fun `while Hide as Tasks is on every resume keeps the window secure`() {
+        prefs.hideAsTasks = true
+        val activity = launch()
+        assertTrue(activity.window.isScreenshotBlocked())
+
+        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        controller!!.pause().resume()
+        assertTrue("Disable Screenshots off must not clear it while hidden", activity.window.isScreenshotBlocked())
+
+        prefs.hideAsTasks = false
+        controller!!.pause().resume()
+        assertFalse(activity.window.isScreenshotBlocked())
+    }
+
+    @Test
+    fun `a closing pin pad leaves the host secure while Hide as Tasks is on`() {
+        prefs.hideAsTasks = true
+        val activity = launch()
+        val pad = showPad(activity, "pad")
+        activity.supportFragmentManager.beginTransaction().remove(pad).commitNow()
         assertTrue(activity.window.isScreenshotBlocked())
     }
 
@@ -494,7 +526,7 @@ class DisplaySecurePolicyTest {
     }
 
     private fun launch(): PolicyHostActivity {
-        val created = Robolectric.buildActivity(PolicyHostActivity::class.java)
+        val created = activities.track(Robolectric.buildActivity(PolicyHostActivity::class.java))
         // Not in the manifest, so it does not pick up AppThemeV3 on its own.
         created.get().setTheme(R.style.AppThemeV3)
         controller = created.setup()

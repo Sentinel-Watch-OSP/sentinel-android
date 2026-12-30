@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- #565: required for Window#setHideOverlayWindows on API 31+,
+         used by confirm sheets and the pre-pair dialog so untrusted
+         overlays cannot draw over those windows. Normal permission. -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 
     <uses-feature
         android:name="android.hardware.camera.autofocus"
@@ -26,9 +30,15 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <!-- #695: allowBackup=false is not enough on Android 12+ to
+         stop device-to-device transfers. dataExtractionRules
+         disable cloud backup and D2D transfer on API 31+, and
+         fullBackupContent=false covers API 23-30. -->
     <application
         android:name=".SentinelApplication"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -36,7 +46,7 @@
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false"
         tools:ignore="GoogleAppIndexingWarning"
-        tools:replace="android:allowBackup">
+        tools:replace="android:allowBackup,android:dataExtractionRules,android:fullBackupContent">
         <activity
             android:name=".ui.settings.ImportBackUpActivity"
             android:label="Import"
@@ -117,17 +127,64 @@
             android:exported="false"
             android:screenOrientation="portrait"
             android:theme="@style/AppThemeV3" />
+        <!-- The lock / no-PIN entry. Launchers reach it through the
+             .ui.MainActivity alias below, which keeps the component
+             name that existing home-screen icons point at. -->
         <activity
-            android:name=".ui.MainActivity"
-            android:exported="true"
+            android:name=".ui.EntryActivity"
+            android:exported="false"
             android:screenOrientation="portrait"
-            android:theme="@style/AppTheme.Splash">
+            android:theme="@style/AppTheme.Splash" />
+        <activity-alias
+            android:name=".ui.MainActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:targetActivity=".ui.EntryActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <!-- The same entry with a neutral theme, label and icon. Only the
+             Tasks title gesture starts it, so no Sentinel splash or name
+             shows before the PIN pad. -->
+        <activity
+            android:name=".ui.TasksEntryActivity"
+            android:exported="false"
+            android:icon="@drawable/ic_tasks_icon"
+            android:label="@string/tasks_app_name"
+            android:roundIcon="@drawable/ic_tasks_icon"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.TasksEntry" />
+        <!-- The to-do list behind the Tasks icon. Its own affinity keeps it
+             out of Sentinel's task. -->
+        <activity
+            android:name=".ui.tasks.TasksActivity"
+            android:exported="false"
+            android:icon="@drawable/ic_tasks_icon"
+            android:label="@string/tasks_app_name"
+            android:roundIcon="@drawable/ic_tasks_icon"
+            android:screenOrientation="portrait"
+            android:taskAffinity="${applicationId}.tasks"
+            android:theme="@style/Theme.Tasks"
+            android:windowSoftInputMode="adjustResize" />
+        <!-- Hide as Tasks. Disabled until the user hides Sentinel; the
+             switch is made by DisguiseController. -->
+        <activity-alias
+            android:name=".StealthLauncher"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_tasks_icon"
+            android:label="@string/tasks_app_name"
+            android:roundIcon="@drawable/ic_tasks_icon"
+            android:targetActivity=".ui.tasks.TasksActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <activity
             android:name=".ui.home.HomeActivity"
             android:label="@string/app_name"

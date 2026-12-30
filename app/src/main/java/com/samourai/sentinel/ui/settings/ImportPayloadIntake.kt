@@ -2,7 +2,9 @@ package com.samourai.sentinel.ui.settings
 
 import com.samourai.sentinel.util.ImportLimits
 import com.samourai.sentinel.util.ImportTooLargeException
-import org.json.JSONObject
+import com.samourai.sentinel.helpers.JsonSource
+import com.samourai.sentinel.helpers.SafeJson
+import kotlinx.coroutines.CancellationException
 
 /**
  * What PASTE and SCAN both do with a candidate import string before
@@ -35,7 +37,16 @@ internal fun intakeImportPayload(text: String): ImportPayloadIntake {
  */
 internal fun importPayloadAccepted(text: String): Boolean {
     val json = try {
-        JSONObject(text)
+        // #555: scanned/imported text is untrusted; SafeJson caps depth
+        // and value count before org.json runs. The character cap is the
+        // intake cap, so a valid backup between 1 MB and 5 MB parses.
+        SafeJson.parseObject(
+            text,
+            JsonSource.LOCAL,
+            maxChars = SafeJson.LOCAL_BACKUP_MAX_BYTES,
+        )
+    } catch (e: CancellationException) {
+        throw e
     } catch (_: Exception) {
         return false
     }

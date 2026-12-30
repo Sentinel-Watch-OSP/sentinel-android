@@ -17,6 +17,15 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
 
+            <!-- #712: 16dp end padding, named twice on purpose. Content
+                         insets never seat the action menu (Toolbar.onLayout
+                         seats it by its own LayoutParams, layoutChildRight).
+                         And View's constructor applies start/end padding
+                         before left/right, so the toolbar style chain's own
+                         abc_action_bar_default_padding_end_material (0dp in
+                         appcompat 1.4.2) runs last and clobbers a lone XML
+                         paddingEnd - name paddingEnd (RTL-correct) and
+                         paddingRight (the one that wins). -->
             <com.google.android.material.appbar.MaterialToolbar
                 android:id="@+id/sendAppBar"
                 android:elevation="0dp"
@@ -24,12 +33,18 @@
                 android:layout_height="wrap_content"
                 app:title="Send"
                 app:menu="@menu/send_menu"
+                android:paddingEnd="16dp"
+                android:paddingRight="16dp"
                 app:navigationIcon="@drawable/ic_baseline_arrow_back_24"
                 app:collapseIcon="@drawable/ic_close_black_24dp"
                 app:layout_scrollFlags="snap"
                 style="@style/Widget.MaterialComponents.Toolbar.Primary"
                 android:backgroundTint="@color/mpm_black"
                 />
+            <!-- #712: 16dp horizontal - the appcompat toolbar's action-menu
+                 content inset, so the To field's paste icon sits in the same
+                 right-hand column as the toolbar's scan icon. Vertical rhythm
+                 keeps spacing_large. -->
             <LinearLayout
                 android:id="@+id/addressAreaContainer"
                 android:layout_width="match_parent"
@@ -37,27 +52,198 @@
                 android:gravity="center"
                 app:layout_scrollFlags="scroll"
                 android:orientation="vertical"
-                android:padding="@dimen/spacing_large"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingTop="@dimen/spacing_large"
+                android:paddingBottom="@dimen/spacing_large"
                 android:background="@color/mpm_black">
 
+                <!-- #712: the paste icon takes the scan icon's tint (#FFFFFF)
+                     - one right-hand column, one colour. -->
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/toEditText"
                     android:layout_width="match_parent"
                     app:endIconDrawable="@drawable/ic_content_paste_24px"
                     android:layout_height="wrap_content"
-                    app:endIconTint="@color/txt_grey"
+                    app:endIconTint="@color/md_white_1000"
                     app:endIconMode="custom"
                     android:hint="To">
 
+                    <!-- #713: wrap the full address, never truncate -
+                         a cut To string cannot be verified. Monospace
+                         so the zebra stripe reads as bars. -->
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/btcAddress"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:ellipsize="end"
+                        android:fontFamily="@font/roboto_mono"
                         android:textSize="14sp"
                         android:imeOptions="flagNoPersonalizedLearning"
-                        android:inputType="textNoSuggestions|textMultiLine"
-                        android:maxLines="2" />
+                        android:inputType="textNoSuggestions|textMultiLine" />
+
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <!-- #729: Send to my wallet (or a swap) landed on an address
+                     Sentinel could not confirm unused: a sync is running,
+                     failed, was incomplete or has not run since launch.
+                     Neutral and short, never blocks. Bound in
+                     SendFragment (destinationFreshness). -->
+                <TextView
+                    android:id="@+id/destinationFreshnessNote"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textColor="@color/txt_grey"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+
+                <!-- #729 item 3: a typed, pasted or scanned destination that is
+                     one of our own used addresses. Advisory only: the used
+                     address and the fresh Deposit address a swap would use are
+                     shown side by side so both can be checked before the tap.
+                     Bound in SendFragment.renderReuseCard. -->
+                <LinearLayout
+                    android:id="@+id/reusedAddressCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:layout_marginBottom="4dp"
+                    android:background="@drawable/bg_reused_address_card"
+                    android:orientation="vertical"
+                    android:paddingStart="12dp"
+                    android:paddingTop="10dp"
+                    android:paddingEnd="12dp"
+                    android:paddingBottom="6dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/reusedAddressTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:accessibilityHeading="true"
+                        android:text="@string/send_reuse_title"
+                        android:textColor="@color/md_amber_500"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/reusedAddressBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textColor="@color/txt_grey"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/reusedAddressUsedCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:textColor="@color/md_amber_500"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/reusedAddressUsed"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:fontFamily="@font/roboto_mono"
+                        android:textColor="@color/txt_grey"
+                        android:textIsSelectable="false"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/reusedAddressFreshCaption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textColor="@color/v3_accent"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/reusedAddressFresh"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:fontFamily="@font/roboto_mono"
+                        android:textColor="@color/txt_grey"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/reusedAddressNote"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textColor="@color/txt_grey"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/reusedAddressSyncNote"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textColor="@color/warning_yellow"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="end"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/reusedAddressKeepBtn"
+                            android:filterTouchesWhenObscured="true"
+                            style="@style/Widget.MaterialComponents.Button.TextButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:letterSpacing="0"
+                            android:text="@string/send_reuse_keep"
+                            android:textAllCaps="false"
+                            android:textColor="@color/txt_grey" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/reusedAddressSwapBtn"
+                            android:filterTouchesWhenObscured="true"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:backgroundTint="@color/v3_accent"
+                            android:letterSpacing="0"
+                            android:text="@string/send_reuse_swap"
+                            android:textAllCaps="false"
+                            android:textColor="@color/white" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/destinationPickerBtn"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="end"
+                    android:text="@string/send_destination_picker_btn"
+                    android:textAllCaps="false"
+                    android:textColor="@color/txt_grey" />
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/destinationLabelLayout"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="@string/send_destination_label_hint">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/destinationLabelEditText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:imeOptions="flagNoPersonalizedLearning"
+                        android:inputType="textNoSuggestions"
+                        android:maxLines="1"
+                        android:textSize="14sp" />
 
                 </com.google.android.material.textfield.TextInputLayout>
 
@@ -78,7 +264,6 @@
                         android:layout_marginStart="4dp"
                         android:layout_weight="1"
                         android:hint="BTC"
-                        app:layout_constraintBottom_toBottomOf="parent"
                         app:layout_constraintEnd_toStartOf="@+id/guideline12"
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintTop_toTopOf="parent">
@@ -89,6 +274,7 @@
                             android:layout_height="wrap_content"
                             android:imeOptions="flagNoPersonalizedLearning"
                             android:inputType="number|textMultiLine"
+                            android:maxLength="32"
                             android:textSize="14sp" />
 
                     </com.google.android.material.textfield.TextInputLayout>
@@ -99,7 +285,6 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="4dp"
                         android:layout_weight="1"
-                        app:layout_constraintBottom_toBottomOf="parent"
                         app:layout_constraintEnd_toEndOf="parent"
                         app:layout_constraintStart_toStartOf="@+id/guideline12"
                         app:layout_constraintTop_toTopOf="parent"
@@ -111,6 +296,7 @@
                             android:layout_height="wrap_content"
                             android:imeOptions="flagNoPersonalizedLearning"
                             android:inputType="number|textMultiLine"
+                            android:maxLength="32"
                             android:textSize="14sp" />
 
                     </com.google.android.material.textfield.TextInputLayout>
@@ -123,6 +309,46 @@
                         app:layout_constraintGuide_percent="0.5" />
 
                 </androidx.constraintlayout.widget.ConstraintLayout>
+
+                <!-- #706/#673: every advisory and error of the Send page
+                     lives here - one full-width, centred container under
+                     the BTC and USD rows. They used to be TextInputLayout
+                     errors inside the BTC (and To) field: the error line
+                     grew that field's box, and both amount fields were
+                     centred in their row, so the USD box floated off the
+                     BTC one whenever an error appeared (#673: always, in
+                     a collection with no spendable coins). The amount
+                     fields are top-anchored now and never carry an error,
+                     so nothing here can move them. -->
+                <LinearLayout
+                    android:id="@+id/sendAdvisories"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/addressAdvisory"
+                        style="@style/SendAdvisory"
+                        android:textColor="?attr/colorError" />
+
+                    <TextView
+                        android:id="@+id/amountAdvisory"
+                        style="@style/SendAdvisory"
+                        android:textColor="?attr/colorError" />
+
+                    <TextView
+                        android:id="@+id/unsyncedXpubNote"
+                        style="@style/SendAdvisory"
+                        android:textColor="@color/warning_yellow" />
+
+                    <!-- #702: neutral note while a sync round has input
+                         selection quieted. -->
+                    <TextView
+                        android:id="@+id/roundNote"
+                        style="@style/SendAdvisory"
+                        android:textColor="@color/white" />
+                </LinearLayout>
             </LinearLayout>
 
         </com.google.android.material.appbar.AppBarLayout>
@@ -137,7 +363,65 @@
             android:layout_gravity="bottom|center"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@color/grey_homeActivity">
+            android:background="@color/grey_homeActivity"
+            android:orientation="vertical">
+
+            <!-- #685/#706: the compose progress pair, above the Compose
+                 button, in the backup import screen's shape
+                 (importTorProgressBar + its 12sp grey line): indeterminate
+                 LinearProgressIndicator, v3_accent on md_grey_400, 4dp
+                 track, the button's own width (fab_margin sides), the
+                 line centred under it. It shows while selection
+                 validation runs and from the Compose tap until the review
+                 opens (makeTx, the diagram build, the QR frames). The
+                 strip sits outside the scrolling compose card, so it is
+                 never below the fold. -->
+            <com.google.android.material.progressindicator.LinearProgressIndicator
+                android:id="@+id/computingBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/fab_margin"
+                android:layout_marginEnd="@dimen/fab_margin"
+                android:layout_marginTop="8dp"
+                android:indeterminate="true"
+                android:visibility="gone"
+                app:indicatorColor="@color/v3_accent"
+                app:trackColor="@color/md_grey_400"
+                app:trackThickness="4dp" />
+
+            <!-- #612/#706: the line under the bar - "Calculating..." /
+                 "Composing..." while it works, or why a Dojo or prev-tx
+                 failure stopped the compose, with Retry. One row: the bar
+                 above is the only progress indicator. -->
+            <LinearLayout
+                android:id="@+id/composeStatusRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/fab_margin"
+                android:layout_marginEnd="@dimen/fab_margin"
+                android:layout_marginTop="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/composeStatusText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:textColor="@color/md_grey_400"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/composeRetryBtn"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/send_retry"
+                    android:visibility="gone" />
+
+            </LinearLayout>
 
             <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
                 style="@style/Widget.MaterialComponents.ExtendedFloatingActionButton.Icon"
@@ -149,6 +433,7 @@
                 android:layout_margin="@dimen/fab_margin"
                 android:elevation="0dp"
                 android:id="@+id/composeBtn"
+                android:filterTouchesWhenObscured="true"
                 android:paddingHorizontal="24dp"
                 android:text="@string/compose_unsigned_transaction"
                 android:textColor="@color/white"

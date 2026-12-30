@@ -1,0 +1,78 @@
+name: Dependency snapshot
+
+# #557: the dependency snapshot pipeline. A fork PR run cannot hold
+# contents:write, so the graph is generated and uploaded as an artifact
+# on PRs; the master workflow_run (submit-dependency-snapshot.yml)
+# downloads and submits it. Gradle resolves :app plus the bundled
+# bitcoinj, extlibj, boltzmann-java, hummingbird-android, and
+# xmanager-protocol modules.
+
+on:
+  workflow_dispatch:
+  # No paths filter on purpose: dependency-snapshot-gate.yml waits for
+  # a run of this workflow on every PR head SHA and on the weekly
+  # default-branch check, so a docs-only change must still produce one.
+  push:
+    branches:
+      - master
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-snapshot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  generate:
+    name: Generate dependency snapshot
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    # Least privilege: the artifact upload uses the runtime token, not
+    # GITHUB_TOKEN, so contents: read is enough. This job runs PR-controlled
+    # Gradle code on same-repo PRs and must not hold actions: write.
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up JDK 21
+        # v6.3.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: zulu
+          java-version: "21.0.13+1.2"
+
+      - name: Set up Android SDK
+        # v4.0.4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;34.0.0"
+
+      # setup-gradle with generate-and-upload only intercepts a Gradle
+      # build in this job. The first PR run used that form, ran no
+      # Gradle task, reported "No dependency graph files found to
+      # upload", and still exited 0. dependency-submission runs Gradle
+      # itself and publishes the snapshot artifact.
+      - name: Generate and upload dependency snapshot
+        # v6.4.1
+        uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          dependency-graph: generate-and-upload
+          artifact-retention-days: 5
+          dependency-graph-continue-on-failure: false
+          validate-wrappers: true

@@ -22,13 +22,36 @@ properties:
 - tapOn: "Premix"
 - waitForAnimationToEnd: { timeout: 3000 }
 - assertVisible: { id: "collectionBalanceBtc", text: "0\\.00000000 BTC" }
-- assertNotVisible:
+# The items stay in the bottom nav; Premix clears the icon and disables them
+# (CollectionDetailsActivity.onTabChanged). assertNotVisible was a stale check.
+- assertVisible:
     id: "bottom_nav_send"
-    label: "Receive/Send hidden on Premix"
+    enabled: false
+    label: "Send disabled on Premix"
+- assertVisible:
+    id: "bottom_nav_receive"
+    enabled: false
+    label: "Receive disabled on Premix"
 - tapOn: "Postmix"
 - waitForAnimationToEnd: { timeout: 3000 }
+- assertVisible:
+    id: "bottom_nav_send"
+    enabled: true
+    label: "Send enabled on Postmix"
+- assertVisible:
+    id: "bottom_nav_receive"
+    enabled: false
+    label: "Receive disabled on Postmix"
 - tapOn: "Badbank"
 - waitForAnimationToEnd: { timeout: 3000 }
+- assertVisible:
+    id: "bottom_nav_send"
+    enabled: true
+    label: "Send enabled on Badbank"
+- assertVisible:
+    id: "bottom_nav_receive"
+    enabled: false
+    label: "Receive disabled on Badbank"
 - tapOn: "All"
 - waitForAnimationToEnd: { timeout: 3000 }
 - assertVisible: { id: "collectionBalanceBtc", text: "${output.all}" }

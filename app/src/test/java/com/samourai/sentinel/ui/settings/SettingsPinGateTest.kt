@@ -7,6 +7,8 @@ import android.view.ViewGroup
 import android.os.Looper
 import android.widget.TextView
 import androidx.core.os.bundleOf
+import androidx.fragment.app.Fragment
+import androidx.preference.CheckBoxPreference
 import androidx.preference.Preference
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -33,9 +35,11 @@ import com.samourai.sentinel.data.repository.Bip329Importer
 import com.samourai.sentinel.data.repository.CollectionRepository
 import com.samourai.sentinel.data.repository.ExchangeRateRepository
 import com.samourai.sentinel.ui.dojo.DojoUtility
+import com.samourai.sentinel.test.confirmPinOnPad
 import com.samourai.sentinel.ui.utils.PrefsUtil
 import com.samourai.sentinel.ui.views.ConfirmBottomSheet
 import com.samourai.sentinel.ui.views.LockScreenDialog
+import com.samourai.sentinel.ui.views.PinHandoff
 import com.samourai.sentinel.ui.webview.ExplorerRepository
 import com.samourai.sentinel.util.Hash
 import org.junit.After
@@ -131,6 +135,7 @@ class SettingsPinGateTest {
         access.pin = null
         access.setPinProtected(false)
         access.setIsLoggedIn(false)
+        PinHandoff.clear()
         if (GlobalContext.getOrNull() != null) stopKoin()
     }
 
@@ -170,7 +175,7 @@ class SettingsPinGateTest {
         assertFalse(gatePadVisible(settings))
 
         val shown = showingDialogCount()
-        enterGatePin(settings, RIGHT_PIN)
+        replayGateResult(settings, RIGHT_PIN)
         idle()
         assertEquals("replay must not run export again", shown, showingDialogCount())
         assertTrue(exportChooserVisible(settings))
@@ -192,7 +197,7 @@ class SettingsPinGateTest {
         assertFalse(gatePadVisible(settings))
 
         val shown = confirmSheetCount(settings)
-        enterGatePin(settings, RIGHT_PIN)
+        replayGateResult(settings, RIGHT_PIN)
         idle()
         assertEquals("replay must not run erase again", shown, confirmSheetCount(settings))
         assertTrue(eraseConfirmVisible(settings))
@@ -268,6 +273,59 @@ class SettingsPinGateTest {
         PinVault(sealedStore, access, keystoreSealer).enable(RIGHT_PIN)
         keyLost = true
         assertTrue(PinVault(sealedStore, access, keystoreSealer).verify(RIGHT_PIN) is UnlockResult.Unavailable)
+    }
+
+    @Test
+    fun `cleared PIN data with encrypted payloads keeps the export and erase gates`() {
+        storePinInVault()
+        SentinelCollectionStore().getCollectionStore().writeToFile("""{"collections":[]}""")
+        assertTrue(SentinelCollectionStore().getCollectionStore().file.readText().startsWith("sentinel-gcm-v1:"))
+        // The PIN data is cleared; the encrypted payload stays.
+        prefs.pinKeyMaterial = ""
+        prefs.pinHash = ""
+        access.clearDataKey()
+        assertTrue(prefs.isPinConfigured())
+
+        val settings = openSettings()
+        clickPref(settings, "export")
+        assertTrue(gatePadVisible(settings))
+        assertFalse(exportChooserVisible(settings))
+        enterGatePin(settings, RIGHT_PIN)
+        waitUntil("the missing PIN data is named") { gatePrompt(settings) == PinVault.PIN_DATA_MISSING }
+        assertFalse(exportChooserVisible(settings))
+
+        closeActivity()
+        ShadowDialog.reset()
+        val again = openSettings()
+        clickPref(again, "clear")
+        assertTrue(gatePadVisible(again))
+        enterGatePin(again, "00000")
+        waitUntil("the missing PIN data is named") { gatePrompt(again) == PinVault.PIN_DATA_MISSING }
+        assertFalse(eraseConfirmVisible(again))
+    }
+
+    @Test
+    fun `PIN row warns while the stored wrap is not keystore sealed`() {
+        // Robolectric has no AndroidKeyStore: the real deviceDefault() path
+        // reports it unavailable and the wrap is stored unsealed.
+        storePinInVault()
+        assertTrue(PrefsPinMaterialStore(prefs).isWrapUnsealed())
+        val settings = openSettings()
+        val row = settingsFragment(settings).findPreference<CheckBoxPreference>("pinEnabled")!!
+        assertTrue(row.isChecked)
+        assertEquals(settings.getString(R.string.pin_unsealed_warning), row.summaryOn.toString())
+
+        // Once the wrap is sealed the usual text comes back.
+        val keystoreSealer = object : AtRestSealer {
+            override val seals: Boolean = true
+            override fun seal(plain: ByteArray): ByteArray = plain.reversedArray()
+            override fun open(sealed: ByteArray): ByteArray = sealed.reversedArray()
+        }
+        PinVault(PrefsPinMaterialStore(prefs), access, keystoreSealer).enable(RIGHT_PIN)
+        assertTrue(PrefsPinMaterialStore(prefs).isWrapSealed())
+        val again = openSettings()
+        val sealedRow = settingsFragment(again).findPreference<CheckBoxPreference>("pinEnabled")!!
+        assertEquals(PIN_ENABLED_SUMMARY, sealedRow.summaryOn.toString())
     }
 
     @Test
@@ -416,12 +474,175 @@ class SettingsPinGateTest {
         enterGatePin(settings, RIGHT_PIN)
         waitUntil("overlay dismisses after cancellation") { !kdfOverlayVisible() }
         assertTrue(gatePadVisible(settings))
+        assertFalse(pinUnavailableShown(settings))
+        assertFalse(incorrectPinShown(settings))
         assertFalse(exportChooserVisible(settings))
 
         // Busy latch was cleared in finally, so a second attempt can run.
         enterGatePin(settings, RIGHT_PIN)
         waitUntil("export options appear after cancellation clears busy") { exportChooserVisible(settings) }
         assertEquals(2, calls.get())
+    }
+
+    @Test
+    fun `dismissing the pad mid-check prevents the gated action even after a right PIN`() {
+        storePinInVault()
+        val settings = openSettings()
+        val fragment = settingsFragment(settings)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        fragment.gatePinVerifier = { _ ->
+            entered.countDown()
+            assertTrue("verifier latch timed out", release.await(10, TimeUnit.SECONDS))
+            UnlockResult.Success
+        }
+
+        clickPref(settings, "export")
+        assertTrue(gatePadVisible(settings))
+        val pad = gatePad(settings)!!
+
+        enterGatePin(settings, RIGHT_PIN)
+        assertTrue("verifier did not start", entered.await(5, TimeUnit.SECONDS))
+
+        // Dismiss the pad in code while the background check is still running.
+        pad.dismiss()
+        idle()
+        assertFalse(gatePadVisible(settings))
+
+        release.countDown()
+        idle()
+        waitUntil("overlay dismisses after check finishes") { !kdfOverlayVisible() }
+        assertFalse("gated action must not run after pad dismissal", exportChooserVisible(settings))
+    }
+
+    @Test
+    fun `legacy pinHash is ignored once PinVault material exists`() {
+        storePinInVault()
+        // Plant a matching legacy hash for WRONG_PIN alongside valid PinVault material for RIGHT_PIN.
+        val digest = MessageDigest.getInstance("SHA-256")
+        prefs.pinHash = Hash(digest.digest(WRONG_PIN.toByteArray(StandardCharsets.UTF_8))).toString()
+        val vault = PinVault(PrefsPinMaterialStore(prefs), access, NoAtRestSealer)
+
+        assertEquals(UnlockResult.WrongPin, vault.verify(WRONG_PIN))
+        assertEquals(UnlockResult.Success, vault.verify(RIGHT_PIN))
+
+        val settings = openSettings()
+        clickPref(settings, "export")
+        enterGatePin(settings, WRONG_PIN)
+        waitUntil("incorrect PIN is shown when PinVault rejects legacy hash PIN") { incorrectPinShown(settings) }
+        assertFalse(exportChooserVisible(settings))
+
+        enterGatePin(settings, RIGHT_PIN)
+        waitUntil("export opens for the PinVault PIN") { exportChooserVisible(settings) }
+
+        // Corrupt PinVault material must still return Unavailable rather than falling back to pinHash.
+        prefs.pinKeyMaterial = "not-valid-json"
+        assertTrue(vault.verify(WRONG_PIN) is UnlockResult.Unavailable)
+    }
+
+    @Test
+    fun `dismissing the remove PIN pad mid-check syncs the row when removal succeeds and does not pop`() {
+        storePinInVault()
+        val settings = openSettings()
+        val fragment = settingsFragment(settings)
+        val box = pinEnabledPref(settings)
+        assertTrue(box.isChecked)
+        assertEquals(true, prefs.pinEnabled)
+
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        fragment.removePinDisabler = { _, _ ->
+            entered.countDown()
+            assertTrue("disabler latch timed out", release.await(10, TimeUnit.SECONDS))
+            // Mirror a successful PinVault.disable persist: clear the
+            // vault material and set pinEnabled = false.
+            prefs.pinHash = ""
+            prefs.pinKeyMaterial = ""
+            prefs.pinEnabled = false
+            true
+        }
+
+        val backStackAfterDismiss = dismissRemovePadDuringDisable(settings, entered, release)
+
+        waitUntil("PIN row syncs to the persisted disabled state") { !box.isChecked }
+        assertEquals(false, prefs.pinEnabled)
+        assertFalse(prefs.isPinConfigured())
+        assertDummyBackStackUntouched(settings, backStackAfterDismiss)
+    }
+
+    @Test
+    fun `dismissing the remove PIN pad mid-check keeps the row checked when removal fails`() {
+        storePinInVault()
+        val settings = openSettings()
+        val fragment = settingsFragment(settings)
+        val box = pinEnabledPref(settings)
+        assertTrue(box.isChecked)
+        assertEquals(true, prefs.pinEnabled)
+
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        fragment.removePinDisabler = { _, _ ->
+            entered.countDown()
+            assertTrue("disabler latch timed out", release.await(10, TimeUnit.SECONDS))
+            false
+        }
+
+        val backStackAfterDismiss = dismissRemovePadDuringDisable(settings, entered, release)
+
+        assertTrue("PIN checkbox must stay checked when removal fails", box.isChecked)
+        assertEquals(true, prefs.pinEnabled)
+        assertTrue(prefs.isPinConfigured())
+        assertDummyBackStackUntouched(settings, backStackAfterDismiss)
+    }
+
+    @Test
+    fun `setting a PIN goes through the set and confirm pads`() {
+        val settings = openSettings()
+        val box = pinEnabledPref(settings)
+        assertFalse(box.isChecked)
+
+        clickPref(settings, "pinEnabled")
+        assertTrue(removePadVisible(settings))
+        val enter = removePad(settings)!!
+        assertEquals(LockScreenDialog.PURPOSE_SET, enter.purpose)
+        PinHandoff.clear()
+        confirmPinOnPad(enter, RIGHT_PIN)
+        idle()
+        assertHandoffEmpty()
+
+        val confirm = confirmPad(settings)
+        assertNotNull("confirm pad must follow the first PIN", confirm)
+        assertEquals(LockScreenDialog.PURPOSE_CONFIRM, confirm!!.purpose)
+        confirmPinOnPad(confirm, RIGHT_PIN)
+        idle()
+        // PinVault.enable writes pinEnabled on the IO thread before the
+        // remaining IO work finishes and the Main continuation checks the
+        // row, so waiting on the saved prefs alone can return early.
+        waitUntil("PIN is saved and the row is checked") {
+            prefs.pinEnabled == true && prefs.isPinConfigured() && box.isChecked
+        }
+        assertTrue(box.isChecked)
+        assertHandoffEmpty()
+        assertFalse(settings.isFinishing)
+    }
+
+    @Test
+    fun `the right PIN still removes the PIN when the pad stays showing`() {
+        storePinInVault()
+        val settings = openSettings()
+        val box = pinEnabledPref(settings)
+        assertTrue(box.isChecked)
+
+        clickPref(settings, "pinEnabled")
+        assertTrue(removePadVisible(settings))
+
+        enterRemovePin(settings, RIGHT_PIN)
+        waitUntil("remove PIN pad dismisses after a right PIN") { !removePadVisible(settings) }
+        waitUntil("overlay dismisses after remove-PIN succeeds") { !removingPinOverlayVisible() }
+
+        assertFalse("PIN checkbox must uncheck after a successful remove", box.isChecked)
+        assertFalse(prefs.isPinConfigured())
+        assertFalse(settings.isFinishing)
     }
 
     private fun storePinInVault() {
@@ -480,12 +701,110 @@ class SettingsPinGateTest {
         return pad != null && pad.isAdded && pad.view != null
     }
 
+    private fun dismissRemovePadDuringDisable(
+        settings: SettingsActivity,
+        entered: CountDownLatch,
+        release: CountDownLatch,
+    ): Int {
+        clickPref(settings, "pinEnabled")
+        assertTrue(removePadVisible(settings))
+        val pad = removePad(settings)!!
+
+        enterRemovePin(settings, RIGHT_PIN)
+        assertTrue("disabler did not start", entered.await(5, TimeUnit.SECONDS))
+
+        // Dismiss the pad in code while the background disable is still running.
+        pad.dismiss()
+        idle()
+        assertFalse(removePadVisible(settings))
+
+        // Plant an unrelated back-stack entry the late result must not pop.
+        settings.supportFragmentManager.beginTransaction()
+            .add(android.R.id.content, Fragment(), "sentinel-708-dummy")
+            .addToBackStack("sentinel-708-dummy")
+            .commit()
+        idle()
+        assertNotNull(settings.supportFragmentManager.findFragmentByTag("sentinel-708-dummy"))
+        val backStackAfterDismiss = settings.supportFragmentManager.backStackEntryCount
+
+        release.countDown()
+        idle()
+        waitUntil("overlay dismisses after remove-PIN check finishes") { !removingPinOverlayVisible() }
+        return backStackAfterDismiss
+    }
+
+    private fun assertDummyBackStackUntouched(activity: SettingsActivity, expectedCount: Int) {
+        assertFalse(activity.isFinishing)
+        assertEquals(
+            "late result must not pop an unrelated back-stack entry",
+            expectedCount,
+            activity.supportFragmentManager.backStackEntryCount,
+        )
+        assertNotNull(activity.supportFragmentManager.findFragmentByTag("sentinel-708-dummy"))
+        assertFalse(removePadVisible(activity))
+    }
+
+    private fun pinEnabledPref(activity: SettingsActivity): CheckBoxPreference {
+        val pref = settingsFragment(activity).findPreference<CheckBoxPreference>("pinEnabled")
+        assertNotNull("missing pinEnabled preference", pref)
+        return pref!!
+    }
+
+    private fun removePad(activity: SettingsActivity): LockScreenDialog? {
+        return activity.supportFragmentManager
+            .findFragmentByTag(MainSettingsFragment.TAG_PIN_ENTER) as? LockScreenDialog
+    }
+
+    private fun removePadVisible(activity: SettingsActivity): Boolean {
+        val pad = removePad(activity)
+        return pad != null && pad.isAdded && pad.view != null
+    }
+
+    private fun enterRemovePin(activity: SettingsActivity, pin: String) {
+        val pad = removePad(activity)
+        assertNotNull("the remove pad must be on screen", pad)
+        assertEquals(LockScreenDialog.PURPOSE_REMOVE, pad!!.purpose)
+        PinHandoff.clear()
+        confirmPinOnPad(pad, pin)
+        idle()
+        assertHandoffEmpty()
+    }
+
+    private fun removingPinOverlayVisible(): Boolean =
+        showingDialogs().any { "Removing pin" in dialogText(it) }
+
     private fun enterGatePin(activity: SettingsActivity, pin: String) {
+        val pad = gatePad(activity)
+        assertNotNull("the gate pad must be on screen", pad)
+        assertEquals(LockScreenDialog.PURPOSE_GATE, pad!!.purpose)
+        PinHandoff.clear()
+        confirmPinOnPad(pad, pin)
+        idle()
+        assertHandoffEmpty()
+    }
+
+    /** A late result with no pad on screen. This does not press the keypad. */
+    private fun replayGateResult(activity: SettingsActivity, pin: String) {
         activity.supportFragmentManager.setFragmentResult(
             MainSettingsFragment.REQUEST_KEY_PIN_GATE,
             bundleOf(LockScreenDialog.RESULT_PIN to pin),
         )
         idle()
+    }
+
+    private fun assertHandoffEmpty() {
+        val left = PinHandoff.take()
+        assertEquals("the gate must not leave a PIN in the unlock handoff", 0, left.size)
+    }
+
+    private fun confirmPad(activity: SettingsActivity): LockScreenDialog? {
+        return activity.supportFragmentManager
+            .findFragmentByTag(MainSettingsFragment.TAG_PIN_CONFIRM) as? LockScreenDialog
+    }
+
+    private fun gatePrompt(activity: SettingsActivity): String? {
+        val pad = gatePad(activity) ?: return null
+        return pad.view?.findViewById<TextView>(R.id.lockScreenText)?.text?.toString()
     }
 
     private fun pinUnavailableShown(activity: SettingsActivity): Boolean {

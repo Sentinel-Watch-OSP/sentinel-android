@@ -1,0 +1,33 @@
+# Ad-hoc: Dojo has been restored. Tap Retry, wait for unsigned, Back. Never Broadcast.
+appId: ${APP_ID}
+name: SENDMAX-UNREACHABLE-FINISH
+tags: [p0, send, sendmax, rc3]
+---
+- extendedWaitUntil: { visible: { id: "composeRetryBtn" }, timeout: 30000 }
+- tapOn: { id: "composeRetryBtn", label: "Retry compose (Dojo restored; never Broadcast)" }
+- extendedWaitUntil:
+    visible: { text: "Verifying unspents with Dojo…" }
+    timeout: 8000
+    optional: true
+    label: "Watch for Verifying unspents with Dojo… after Retry"
+- takeScreenshot: SENDMAX-UNREACHABLE-retry-tapped
+- scrollUntilVisible:
+    element: { id: "composeBtn" }
+    direction: DOWN
+    timeout: 30000
+    optional: true
+- runFlow:
+    when:
+      visible: { id: "composeBtn", enabled: true }
+    commands:
+      - tapOn: { id: "composeBtn", label: "COMPOSE (only if still on the form)" }
+- extendedWaitUntil:
+    visible: { id: "psbtQRCode|psbtCopyBtn|unsignedTxView|broadCastTransactionBtn" }
+    timeout: 180000
+    label: "Unsigned Transaction screen after Retry (never tap Broadcast)"
+- assertVisible: { id: "broadCastTransactionBtn", label: "Unsigned Transaction screen (BROADCAST is never tapped)" }
+- takeScreenshot: SENDMAX-UNREACHABLE-unsigned
+- back
+- assertVisible: { id: "composeBtn", label: "Back on the Send form (never Broadcast)" }
+- assertNotVisible: { id: "broadCastTransactionBtn" }
+- back

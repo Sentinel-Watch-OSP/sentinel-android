@@ -1,6 +1,9 @@
 package com.samourai.sentinel.util
 
 import androidx.lifecycle.MutableLiveData
+import com.samourai.sentinel.core.access.AccessFactory
+import com.samourai.sentinel.core.access.PayloadLockedException
+import com.samourai.sentinel.core.access.PayloadSession
 import com.samourai.sentinel.data.Utxo
 import com.samourai.sentinel.data.db.SentinelCollectionStore
 import kotlinx.coroutines.*
@@ -25,6 +28,24 @@ object UtxoMetaUtil {
     private val dbHandler: SentinelCollectionStore by inject(SentinelCollectionStore::class.java)
 
     private var utxoBlockState: MutableMap<String, UtxoState> = mutableMapOf()
+
+    /** #787: a mark changed in memory while payload writes were paused. */
+    @Volatile
+    private var flushAfterUnlock = false
+
+    private val payloadJob = object : PayloadSession.Job {
+        override val name = "utxo-meta"
+        override fun pauseForIdleLock() {}
+        override fun resumeAfterUnlock() {
+            if (!flushAfterUnlock) return
+            flushAfterUnlock = false
+            write()
+        }
+    }
+
+    init {
+        AccessFactory.getInstance(null).payloadSession.register(payloadJob)
+    }
 
     /**
      * #301: bumps on every change to the do-not-spend marks - put, remove,
@@ -86,6 +107,7 @@ object UtxoMetaUtil {
 
     @Synchronized
     fun read() {
+        if (AccessFactory.getInstance(null).payloadSession.isPaused) return
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -99,6 +121,8 @@ object UtxoMetaUtil {
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: PayloadLockedException) {
+                // Locked, not a failed read. Memory stays as it is.
             } catch (e: Exception) {
                 // This scope has no handler. A rethrown failure would
                 // escape to the thread and can kill the process.
@@ -115,6 +139,10 @@ object UtxoMetaUtil {
 
     @Synchronized
     private fun write() {
+        if (AccessFactory.getInstance(null).payloadSession.isPaused) {
+            flushAfterUnlock = true
+            return
+        }
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -123,6 +151,8 @@ object UtxoMetaUtil {
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: PayloadLockedException) {
+                flushAfterUnlock = true
             } catch (e: Exception) {
                 Timber.e(e, "utxo meta write failed")
             }

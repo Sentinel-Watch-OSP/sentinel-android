@@ -6,6 +6,7 @@ import com.samourai.sentinel.core.access.NoAtRestSealer
 import com.samourai.sentinel.core.access.PinVault
 import com.samourai.sentinel.data.db.PayloadCipher
 import com.samourai.sentinel.data.db.PayloadRecord
+import com.samourai.sentinel.data.db.TestPayloadRecordIo
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -27,10 +28,17 @@ class RestorePinFollowUpTest {
     private val access = AccessFactory.getInstance(null)
 
     @Before
-    fun reset() = clearAccess()
+    fun reset() {
+        // #290: plain JVM has no SystemClock; the idle clock is stubbed.
+        AccessFactory.setClockForTest { 0L }
+        clearAccess()
+    }
 
     @After
-    fun cleanup() = clearAccess()
+    fun cleanup() {
+        clearAccess()
+        AccessFactory.setClockForTest(null)
+    }
 
     @Test
     fun currentFormatOnAKeylessInstallOffersAndDoesNotEnable() {
@@ -56,7 +64,7 @@ class RestorePinFollowUpTest {
     @Test
     fun acceptingTheOfferUsesEnableAndDoesNotLogThePin() {
         val dir = tempDir()
-        val record = PayloadRecord(dir.absolutePath, "collections.payload")
+        val record = TestPayloadRecordIo().record("collections.payload", dir)
         val plain = """{"collections":[{"id":"restored"}]}"""
         record.file.parentFile?.mkdirs()
         record.file.writeText(plain)

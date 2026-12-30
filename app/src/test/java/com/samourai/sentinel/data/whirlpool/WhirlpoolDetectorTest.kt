@@ -131,6 +131,93 @@ class WhirlpoolDetectorTest {
         assertEquals(Tx0(Tier.L2), WhirlpoolDetector.classify(v, cfg))
     }
 
+    /** Same 0.25 window. Input account retagged from deposit to postmix. */
+    @Test
+    fun tx0PostmixInput025BtcWithoutBadbankClassifies() {
+        val v = view(
+            listOf(io(80_000_000, cfg.postmixAccount)),
+            listOf(
+                io(25_000_605, cfg.premixAccount),
+                io(25_000_605, cfg.premixAccount),
+            ),
+        )
+        assertEquals(Tx0(Tier.L2), WhirlpoolDetector.classify(v, cfg))
+    }
+
+    /** 0.025 BTC pool. Postmix input, no badbank output. */
+    @Test
+    fun tx0PostmixInput0025BtcWithoutBadbankClassifies() {
+        val v = view(
+            listOf(io(10_000_000, cfg.postmixAccount)),
+            listOf(
+                io(2_500_605, cfg.premixAccount),
+                io(2_500_605, cfg.premixAccount),
+            ),
+        )
+        assertEquals(Tx0(Tier.L2), WhirlpoolDetector.classify(v, cfg))
+    }
+
+    @Test
+    fun tx0PostmixInputWithBadbankChangeClassifies() {
+        val v = view(
+            listOf(io(100_000_000, cfg.postmixAccount)),
+            listOf(
+                io(2_500_605, cfg.premixAccount),
+                io(2_500_605, cfg.premixAccount),
+                io(94_000_000, cfg.badbankAccount),
+            ),
+        )
+        assertEquals(Tx0(Tier.L2), WhirlpoolDetector.classify(v, cfg))
+    }
+
+    /**
+     * Leftover postmix change must not turn a Postmix Tx0 into a
+     * remix, even when one change output matches an input value.
+     */
+    @Test
+    fun tx0PostmixInputWithPostmixChangeIsTx0NotRemix() {
+        val v = view(
+            listOf(
+                io(25_000_000, cfg.postmixAccount),
+                io(10_000_000, cfg.postmixAccount),
+            ),
+            listOf(
+                io(2_500_605, cfg.premixAccount),
+                io(2_500_605, cfg.premixAccount),
+                io(10_000_000, cfg.postmixAccount),
+            ),
+        )
+        assertEquals(Tx0(Tier.L2), WhirlpoolDetector.classify(v, cfg))
+    }
+
+    @Test
+    fun tx0MixedPostmixAndDepositInputsClassify() {
+        val v = view(
+            listOf(
+                io(25_000_000, cfg.postmixAccount),
+                io(5_000_000, cfg.depositAccount),
+            ),
+            listOf(
+                io(2_500_605, cfg.premixAccount),
+                io(2_500_605, cfg.premixAccount),
+            ),
+        )
+        assertEquals(Tx0(Tier.L2), WhirlpoolDetector.classify(v, cfg))
+    }
+
+    @Test
+    fun postmixToPremixOutsidePoolWindowIsNotTx0() {
+        val margin = cfg.premixMinerFeeAllowanceSats
+        val v = view(
+            listOf(io(10_000_000, cfg.postmixAccount)),
+            listOf(
+                io(2_499_999, cfg.premixAccount),
+                io(2_500_000 + margin + 1, cfg.premixAccount),
+            ),
+        )
+        assertEquals(Unknown, WhirlpoolDetector.classify(v, cfg))
+    }
+
     @Test
     fun premixOutputsMixingBothPoolWindowsStayUnclassified() {
         val v = view(
@@ -548,6 +635,21 @@ class WhirlpoolDetectorTest {
         assertTrue(view.outputs.any { it.value == 125_000L && it.account == null })
         assertTrue(view.outputs.any {
             it.value == 0L && it.script?.startsWith("6a") == true
+        })
+        assertEquals(Tx0(Tier.L2), WhirlpoolDetector.classify(view, cfg))
+    }
+
+    /**
+     * Same sample.jsonl Tx0. The deposit input is retagged to postmix.
+     * Premix outputs, OP_RETURN, and badbank change are the fixture's
+     * own.
+     */
+    @Test
+    fun sampleTx0RetaggedToPostmixClassifies() {
+        val view = sampleTx0View(depositRole = "postmix", keepPremix = true)
+        assertEquals(cfg.postmixAccount, view.inputs.single().account)
+        assertTrue(view.outputs.any {
+            it.value == 2_500_605L && it.account == cfg.premixAccount
         })
         assertEquals(Tx0(Tier.L2), WhirlpoolDetector.classify(view, cfg))
     }

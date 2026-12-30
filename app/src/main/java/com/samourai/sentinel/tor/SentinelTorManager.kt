@@ -2,11 +2,14 @@ package com.samourai.sentinel.tor
 
 import android.app.Application
 import com.samourai.sentinel.BuildConfig
+import com.samourai.sentinel.core.DojoContact
 import com.samourai.sentinel.core.DojoReachability
+import com.samourai.sentinel.core.DojoRecoveryGate
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.widget.Toast
+import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import io.matthewnelson.kmp.file.resolve
@@ -21,13 +24,18 @@ import io.matthewnelson.kmp.tor.runtime.core.config.IntervalUnit
 import io.matthewnelson.kmp.tor.runtime.core.config.TorOption
 import io.matthewnelson.kmp.tor.runtime.core.ctrl.TorCmd
 import io.matthewnelson.kmp.tor.runtime.core.util.executeAsync
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
 import timber.log.Timber
@@ -39,10 +47,24 @@ import timber.log.Timber
  * site changes shape.
  * #161 adds getNewNymNoticeLiveData()/ackNewNymNotice() - additive only,
  * NEWNYM feedback routing; no existing call site changes shape.
+ * #648 adds isTorLive()/awaitTorLive()/getLivenessPhaseLiveData() and the
+ * foreground verification; newIdentity() now runs through the ROTATING
+ * phase. Additive for callers: isTorReady() keeps its meaning.
+ *
+ * What kmp-tor 2.6.0 exposes for the check (verified against the bundled
+ * runtime-core jar): TorCmd.Signal.Active (SIGNAL ACTIVE, which wakes a
+ * dormant client and cancels the DormantClientTimeout clock),
+ * TorCmd.Signal.NewNym, and TorCmd.Info.Get(vararg keywords) returning
+ * Map<String, String> (GETINFO). The liveness check asks
+ * "status/circuit-established" ("1" or "0"). There is no typed circuit
+ * list API in the wrapper, so per-circuit "circuit-status" is not read.
+ * When the GETINFO reply is missing or throws, the check falls back to
+ * SOCKS accept plus SIGNAL ACTIVE and ends as "circuit unknown".
  */
 object SentinelTorManager {
 
     private const val TAG = "SentinelTorManager"
+    private const val CIRCUIT_ESTABLISHED_KEY = "status/circuit-established"
 
     /** Debug builds only: logcat tag for Tor's own notice and warning lines. */
     internal const val TOR_LOG_TAG = "TorDaemon"
@@ -59,6 +81,60 @@ object SentinelTorManager {
     @Volatile private var cheapRestartUsed = false  // #172: once per stall episode
     @Volatile private var stopInFlight = false      // #164: one owning stop launch at a time
     @Volatile private var watchdogJob: Job? = null
+
+    // ---- #648: liveness verification (foreground resume) and Renew ----
+    private const val RESUME_VERIFY_MIN_BACKGROUND_MS = 20_000L
+    private const val VERIFY_MAX_MS = 60_000L           // hard bound: the gate never sticks
+    private const val SIGNAL_TIMEOUT_MS = 8_000L
+    private const val QUERY_TIMEOUT_MS = 3_000L
+    /** Replaces the daemon-backed check in tests. Null in production. */
+    @Volatile
+    internal var verifierOverride: (suspend () -> TorLivenessVerifier.Report)? = null
+    @Volatile private var verifyJob: Job? = null
+    @Volatile private var rotationJob: Job? = null
+    @Volatile private var internalRestart = false       // restart in progress: no OFF flicker
+    private val liveness: TorLivenessGate get() = TorLiveness.gate
+    private val renewEscalation = TorRenewEscalation(clock = { SystemClock.elapsedRealtime() })
+    private val rotation = TorRotation(
+        gate = TorLiveness.gate,
+        escalation = renewEscalation,
+        sendNewNym = { sendNewNymBounded() },
+        circuitEstablished = { queryCircuitEstablished() },
+        onPhaseChanged = { publishLivenessPhase() },
+    )
+    private val livenessPhaseLive = MutableLiveData(TorLivenessPhase.LIVE)
+    @Volatile private var lastPublishedPhase = TorLivenessPhase.LIVE
+
+    init {
+        // A transport failure after Renew's settle asks for one cheap restart.
+        // The dispatched snapshot can lag behind current when notifySeq is
+        // not atomic with the callback (#779). Always read current, so a
+        // stale Unreachable cannot start a cheap restart after a newer
+        // Reachable has already landed.
+        DojoReachability.subscribe(::onDojoReachability)
+    }
+
+    /**
+     * [snapshot] is ignored: [DojoReachability.current] is authoritative.
+     * Tests hand a stale snapshot to pin that this path still reads current.
+     */
+    internal fun onDojoReachability(@Suppress("UNUSED_PARAMETER") snapshot: DojoContact) {
+        if (renewEscalation.onContact(DojoReachability.current)) {
+            debugLiveness("renew escalation: transport failure after settle, cheap restart")
+            restartForRecovery("renew-stale-onion")
+        }
+    }
+
+    /** Tests arm the post-Renew watch without a real NEWNYM. */
+    @VisibleForTesting
+    internal fun armRenewEscalation() {
+        renewEscalation.arm()
+    }
+
+    @VisibleForTesting
+    internal fun disarmRenewEscalation() {
+        renewEscalation.disarm()
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -121,6 +197,11 @@ object SentinelTorManager {
                     else -> EnumTorState.OFF
                 }
                 Timber.i("state -> $st boot=${s.daemon.bootstrap.toInt()}")
+                // #648: our own restart already published STARTING; the
+                // stop half must not flash OFF (red) in between.
+                if (internalRestart &&
+                    (st == EnumTorState.OFF || st == EnumTorState.STOPPING)
+                ) return@observerStatic
                 publish(st, s.daemon.bootstrap.toInt())
             }
 
@@ -182,8 +263,23 @@ object SentinelTorManager {
         }
     }
 
+    /**
+     * Observes each user-directed [start]. The Community Dojos tests
+     * use this to count Turn on Tor starts. Null in production.
+     */
+    @Volatile
+    internal var onManualStart: (() -> Unit)? = null
+
+    /**
+     * Observes an actual [restartForRecovery]. Tests use this to prove
+     * a cancelled resume check never restarts Tor. Null in production.
+     */
+    @Volatile
+    internal var onRecoveryRestart: (() -> Unit)? = null
+
     /** Public entry: user-directed start. Resets the retry budget + episode state. */
     fun start() {
+        onManualStart?.invoke()
         Timber.i("start() (manual)")
         recoveries = 0
         cheapRestartUsed = false
@@ -235,10 +331,17 @@ object SentinelTorManager {
     @Synchronized
     fun stop() {
         Timber.i("stop() called")
-        val r = runtime ?: return
+        // Cancel before any early return so a check in flight cannot
+        // later treat a cleared proxy as a dead SOCKS port.
+        verifyJob?.cancel()
+        verifyJob = null
+        val r = runtime
         val st = getTorState().state
-        if (st == EnumTorState.OFF || st == EnumTorState.STOPPING || stopInFlight) {
-            Timber.i("stop() no-op: state=$st inFlight=$stopInFlight (#164 guard)")
+        if (r == null || st == EnumTorState.OFF || st == EnumTorState.STOPPING || stopInFlight) {
+            if (r != null) {
+                Timber.i("stop() no-op: state=$st inFlight=$stopInFlight (#164 guard)")
+            }
+            abandonInFlightVerify()
             return
         }
         stopInFlight = true
@@ -262,6 +365,14 @@ object SentinelTorManager {
         }
     }
 
+    /**
+     * Renew. With a ready daemon this goes through the ROTATING phase
+     * (#648): NEWNYM, a bounded settle with probes gated and the Dojo row
+     * reset to unknown, then a watch that turns one post-settle transport
+     * failure into one cheap restart ([TorRotation], [TorRenewEscalation]).
+     * Without a ready daemon (or mid-verification) it is the plain signal,
+     * with tor's own reply on the same notice stream.
+     */
     fun newIdentity() {
         val r = runtime
         if (r == null) {
@@ -271,13 +382,30 @@ object SentinelTorManager {
             emitNewNymNotice("Tor identity change failed")
             return
         }
-        scope.launch {
-            try {
-                r.executeAsync(TorCmd.Signal.NewNym)
-            } catch (t: Throwable) {
-                Timber.e(t, "newIdentity failed")
-                emitNewNymNotice("Tor identity change failed")
+        val gated = isTorReady() && liveness.phase == TorLivenessPhase.LIVE
+        rotationJob = scope.launch {
+            if (gated) {
+                val sent = rotation.rotate()
+                if (!sent) emitNewNymNotice("Tor identity change failed")
+            } else {
+                try {
+                    r.executeAsync(TorCmd.Signal.NewNym)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    Timber.e(t, "newIdentity failed")
+                    emitNewNymNotice("Tor identity change failed")
+                }
             }
+        }
+    }
+
+    private suspend fun sendNewNymBounded() {
+        val r = runtime ?: throw IOException("no runtime")
+        try {
+            withTimeout(SIGNAL_TIMEOUT_MS) { r.executeAsync(TorCmd.Signal.NewNym) }
+        } catch (e: TimeoutCancellationException) {
+            throw IOException("NEWNYM timed out")
         }
     }
 
@@ -323,6 +451,9 @@ object SentinelTorManager {
             }
         }
         if (published == null) return
+        // #819: a new SOCKS session. The Dojo row re-checks when it
+        // appears, including a failure recorded on the previous port.
+        DojoRecoveryGate.onTorInterrupted()
         Timber.i("socks endpoint ${label ?: "cleared"}")
         socksEpochLive.postValue(published)
     }
@@ -339,6 +470,212 @@ object SentinelTorManager {
         return st.state == EnumTorState.ON &&
             st.progressIndicator == 100 &&
             proxy != null
+    }
+
+    /**
+     * #648: [isTorReady] AND not inside a verify or rotate phase. This is
+     * the gate for probes (Dojo, Block Explorer, Home sync): the cached
+     * snapshot alone can be hours old after a long background.
+     */
+    fun isTorLive(): Boolean = liveness.isLive(isTorReady())
+
+    fun getLivenessPhase(): TorLivenessPhase = liveness.phase
+
+    /** Wakes screens when the phase changes. Re-read [getLivenessPhase]. */
+    fun getLivenessPhaseLiveData(): LiveData<TorLivenessPhase> = livenessPhaseLive
+
+    /** Monotonic: changes whenever the phase or the daemon session changes. */
+    internal fun livenessEpoch(): Int = liveness.epoch
+
+    /**
+     * Like [awaitTorReady], and the phase must also be [TorLivenessPhase.LIVE].
+     * A verify or rotate phase is waited out (both are bounded).
+     */
+    suspend fun awaitTorLive(timeoutMs: Long? = null): Boolean {
+        val deadline = timeoutMs?.let { SystemClock.elapsedRealtime() + it }
+            ?: Long.MAX_VALUE
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (isTorLive()) return true
+            val st = getTorState()
+            if (st.state == EnumTorState.OFF || st.state == EnumTorState.STOPPING) {
+                return false
+            }
+            delay(250L)
+        }
+        return isTorLive()
+    }
+
+    /**
+     * #648: the one foreground hook ([TorForegroundObserver]). Keeps the
+     * 10 minute dormancy policy: nothing runs in the background, the check
+     * happens when the user comes back.
+     *
+     * - OFF while Tor is required: the existing [start].
+     * - Ready snapshot after a real background trip: do not trust it. Close
+     *   the probe gate, then verify off the main thread.
+     * - Starting or climbing: the bootstrap rows are already honest.
+     */
+    internal fun onAppForegrounded(torRequired: Boolean, backgroundedMs: Long) {
+        val st = getTorState()
+        if (st.state == EnumTorState.OFF) {
+            if (torRequired && backgroundedMs > 0L && !stopInFlight && runtime != null) {
+                debugLiveness("resume: daemon OFF while Tor is required, start()")
+                start()
+            }
+            return
+        }
+        if (!torRequired || backgroundedMs < RESUME_VERIFY_MIN_BACKGROUND_MS) return
+        if (!isTorReady()) return
+        verifyAfterResume(backgroundedMs)
+    }
+
+    private fun verifyAfterResume(backgroundedMs: Long) {
+        val token = synchronized(this) {
+            if (liveness.phase != TorLivenessPhase.LIVE) return
+            liveness.begin(TorLivenessPhase.VERIFYING)
+        }
+        publishLivenessPhase()
+        val startedAt = SystemClock.elapsedRealtime()
+        val bootBefore = getTorState().progressIndicator
+        verifyJob?.cancel()
+        verifyJob = scope.launch {
+            val override = verifierOverride
+            val verifier = TorLivenessVerifier(
+                runtimePresent = { runtime != null },
+                socksAccepts = {
+                    val addr = proxy?.address() as? InetSocketAddress
+                    addr != null && withContext(Dispatchers.IO) { TorSocksCheck.accepts(addr) }
+                },
+                signalActive = { signalActiveBounded() },
+                circuitEstablished = { queryCircuitEstablished() },
+            )
+            val report = try {
+                withTimeoutOrNull(VERIFY_MAX_MS) {
+                    if (override != null) override() else verifier.verify()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Timber.w(t, "liveness verify threw")
+                null
+            }
+            val elapsed = SystemClock.elapsedRealtime() - startedAt
+            debugLiveness(
+                "resume verify: backgroundedMs=$backgroundedMs boot=$bootBefore " +
+                    "outcome=${report?.outcome ?: "TIMED_OUT"} socks=${report?.socksOk} " +
+                    "signal=${report?.signalOk} circuit=${report?.circuit} elapsedMs=$elapsed",
+            )
+            // #648 L1: stop() won. Do not restart, and do not mark the
+            // check complete: stop already reset the gate.
+            val st = getTorState().state
+            if (stopInFlight || st == EnumTorState.OFF || st == EnumTorState.STOPPING) {
+                return@launch
+            }
+            if (report != null && report.outcome.restart) {
+                restartForRecovery("resume-${report.outcome.name.lowercase()}")
+                return@launch
+            }
+            // A verify that ran out of time still ends the phase: Tor
+            // itself is awake and the next probe reports the truth.
+            if (liveness.complete(token)) publishLivenessPhase()
+        }
+    }
+
+    private suspend fun signalActiveBounded(): Boolean {
+        val r = runtime ?: return false
+        return withTimeoutOrFalse(SIGNAL_TIMEOUT_MS) { r.executeAsync(TorCmd.Signal.Active) }
+    }
+
+    /**
+     * GETINFO status/circuit-established. True for "1", false for "0",
+     * null when the reply has no usable answer (the caller treats null as
+     * "unknown", never as dead).
+     */
+    private suspend fun queryCircuitEstablished(): Boolean? {
+        val r = runtime ?: return null
+        val reply = withTimeoutOrNull(QUERY_TIMEOUT_MS) {
+            r.executeAsync(TorCmd.Info.Get(CIRCUIT_ESTABLISHED_KEY))
+        } ?: return null
+        return when (reply[CIRCUIT_ESTABLISHED_KEY]?.trim()) {
+            "1" -> true
+            "0" -> false
+            else -> null
+        }
+    }
+
+    /**
+     * Cheap restart for a daemon that failed the liveness check, or for a
+     * stale onion after Renew. Same shape as watchdog tier 1: stop, then
+     * [startInternal], data dirs KEPT. STARTING is published first so the
+     * rows show a real bootstrap straight away, and the stop half's OFF is
+     * swallowed by [internalRestart].
+     */
+    private fun restartForRecovery(reason: String) {
+        synchronized(this) {
+            if (internalRestart) return
+            // #648 L1: a user stop in flight, or a daemon already down,
+            // must not be turned back on by a stale resume check.
+            val st = getTorState().state
+            if (stopInFlight || st == EnumTorState.OFF || st == EnumTorState.STOPPING) return
+            internalRestart = true
+        }
+        onRecoveryRestart?.invoke()
+        Timber.w("tor restart for recovery ($reason), data dirs kept")
+        DojoReachability.reset()
+        val r = runtime
+        if (r == null) {
+            internalRestart = false
+            appContext?.let { setUp(it) }
+            startInternal()
+            if (runtime == null) {
+                // Nothing to restart: do not leave the gate closed.
+                liveness.reset()
+                publishLivenessPhase()
+            }
+            return
+        }
+        cheapRestartUsed = false
+        watchdogJob?.cancel()
+        setProxy(null)
+        publish(EnumTorState.STARTING, 0)
+        scope.launch {
+            try {
+                withTimeoutOrNull(STOP_DEADLINE_MS) { r.stopDaemonAsync() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Timber.w(t, "stopDaemonAsync during recovery restart threw (tolerated)")
+            } finally {
+                internalRestart = false
+            }
+            startInternal() // re-arms the watchdog, fresh episode
+        }
+    }
+
+    /** Drop a VERIFYING or ROTATING phase left by a cancelled resume check. */
+    private fun abandonInFlightVerify() {
+        if (liveness.phase == TorLivenessPhase.LIVE) return
+        liveness.reset()
+        publishLivenessPhase()
+    }
+
+    private fun publishLivenessPhase() {
+        val now = liveness.phase
+        if (now != TorLivenessPhase.LIVE) {
+            // A verify or a rotation drops the last Dojo contact: it is
+            // from before the check and must read as unknown, not red.
+            // #819: the Network row re-checks once this phase ends.
+            DojoReachability.reset()
+            DojoRecoveryGate.onTorInterrupted()
+        }
+        if (now == lastPublishedPhase) return
+        lastPublishedPhase = now
+        livenessPhaseLive.postValue(now)
+    }
+
+    /** Debug builds only. Never carries an onion host or a port. */
+    private fun debugLiveness(msg: String) {
+        if (BuildConfig.DEBUG) Timber.tag(TAG).i("liveness: $msg")
     }
 
     /**
@@ -371,7 +708,7 @@ object SentinelTorManager {
             this.progressIndicator = progress
         }
 
-    private fun publish(state: EnumTorState, progress: Int) {
+    internal fun publish(state: EnumTorState, progress: Int) {
         if (progress > 0 || state == EnumTorState.ON) {
             lastBootstrapProgressAt = SystemClock.elapsedRealtime()
         }
@@ -380,6 +717,16 @@ object SentinelTorManager {
         // would be a lie.
         if (state == EnumTorState.OFF) {
             DojoReachability.reset()
+        }
+        // #648: a new daemon session starts from a clean gate. Stale
+        // in-flight results from the previous session are dropped by epoch.
+        // #819: STARTING and OFF are not a trusted session. publishLivenessPhase
+        // only arms recovery while the phase is not LIVE, and a restart
+        // resets that phase to LIVE, so the arm has to happen here too.
+        if (state != EnumTorState.ON) {
+            liveness.reset()
+            publishLivenessPhase()
+            DojoRecoveryGate.onTorInterrupted()
         }
         torStateLiveDataPrivate.postValue(makeState(state, progress))
     }

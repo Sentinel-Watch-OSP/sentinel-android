@@ -1,0 +1,28 @@
+# Finish PAYNYM-01 from the still-open pre-pair dialog. After View on PayNym
+# the lookup had already finished before Maestro could assert the in-flight
+# spinner (beginPayNymLookup / endPayNymLookup). The designed failure is
+# inline on dojoPairingSignerLinkError (R.string.paynym_page_not_found), not
+# a Toast. Never PAIR.
+appId: ${APP_ID}
+name: PAYNYM-01-FINISH
+tags: [p1, dojo, paynym, rc3]
+---
+- extendedWaitUntil:
+    visible: { text: "Connect this Dojo?" }
+    timeout: 15000
+    label: "Pre-pair dialog still open"
+- assertVisible:
+    id: "dojoPairingSignerLinkError"
+    text: "No PayNym page to open: PayNym has no name for this code, or it couldn't be reached over Tor."
+    label: "Designed inline not-found error (dojoPairingSignerLinkError)"
+- assertVisible: { text: "(?i)don.t pair" }
+- assertVisible: { text: "(?i)^pair$", label: "PAIR is present and must not be tapped" }
+- takeScreenshot: PAYNYM-01-after-view
+- tapOn: { text: "(?i)don.t pair", label: "Don't pair (never PAIR)" }
+- extendedWaitUntil:
+    visible: { text: "blue" }
+    timeout: 15000
+    label: "Back on the Community Dojos list"
+- takeScreenshot: PAYNYM-01-dismissed
+- back
+- back

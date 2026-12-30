@@ -19,6 +19,7 @@ import com.samourai.sentinel.data.PubKeyCollection
 import com.samourai.sentinel.data.PubKeyModel
 import com.samourai.sentinel.data.db.SentinelCollectionStore
 import com.samourai.sentinel.data.repository.CollectionRepository
+import com.samourai.sentinel.test.LiveActivities
 import com.samourai.sentinel.ui.dojo.DojoUtility
 import com.samourai.sentinel.ui.utils.PrefsUtil
 import org.junit.After
@@ -57,6 +58,8 @@ import org.robolectric.shadows.ShadowLooper
 @Config(sdk = [34], application = Application::class)
 class CollectionEditSaveTest {
 
+    private val activities = LiveActivities()
+
     private lateinit var repository: CollectionRepository
     private var savedAdmitted = false
 
@@ -92,16 +95,20 @@ class CollectionEditSaveTest {
 
     @After
     fun tearDown() {
-        if (GlobalContext.getOrNull() != null) {
-            stopKoin()
-        }
-        PubKeyRequests.clear()
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        val access = AccessFactory.getInstance(app)
-        if (savedAdmitted) access.admitSession() else {
-            val field = AccessFactory::class.java.getDeclaredField("sessionAdmitted")
-            field.isAccessible = true
-            field.setBoolean(null, false)
+        try {
+            activities.closeAll()
+        } finally {
+            if (GlobalContext.getOrNull() != null) {
+                stopKoin()
+            }
+            PubKeyRequests.clear()
+            val app = ApplicationProvider.getApplicationContext<Application>()
+            val access = AccessFactory.getInstance(app)
+            if (savedAdmitted) access.admitSession() else {
+                val field = AccessFactory::class.java.getDeclaredField("sessionAdmitted")
+                field.isAccessible = true
+                field.setBoolean(null, false)
+            }
         }
     }
 
@@ -212,7 +219,7 @@ class CollectionEditSaveTest {
         ShadowLooper.idleMainLooper()
         val activity = controller.get()
         assertNull(PubKeyRequests.take(token))
-        assertEquals(1, editor(activity).importsRequested)
+        assertEquals(1, editor(activity).pendingImportCount())
         dismissSheets(activity)
         activity.findViewById<EditText>(R.id.collectionEdiText).setText("Fresh wallet")
         PubKeyRequests.putAt(token, key)
@@ -223,13 +230,15 @@ class CollectionEditSaveTest {
         assertEquals("Fresh wallet", again.findViewById<EditText>(R.id.collectionEdiText).text.toString())
         assertEquals(listOf("zpub-fresh"), editor(again).getPubKeys().value!!.map { it.pubKey })
         assertTrue(PubKeyRequests.contains(token))
-        assertEquals(1, editor(again).importsRequested)
+        assertEquals(1, editor(again).pendingImportCount())
         assertEquals(0, repository.collectionsSnapshot().size)
 
         assertTrue(tapSave(again))
         ShadowLooper.idleMainLooper()
         assertTrue(again.isFinishing)
         assertEquals(Activity.RESULT_OK, shadowOf(again).resultCode)
+        assertEquals(1, editor(again).importsRequested)
+        assertEquals(0, editor(again).pendingImportCount())
         val stored = repository.collectionsSnapshot()
         assertEquals(1, stored.size)
         assertEquals("Fresh wallet", stored[0].collectionLabel)
@@ -248,7 +257,7 @@ class CollectionEditSaveTest {
         ShadowLooper.idleMainLooper()
         val activity = controller.get()
         assertNull(PubKeyRequests.take(token))
-        assertEquals(1, editor(activity).importsRequested)
+        assertEquals(1, editor(activity).pendingImportCount())
         activity.findViewById<EditText>(R.id.collectionEdiText).setText("Cold storage renamed")
         PubKeyRequests.putAt(token, key)
 
@@ -264,7 +273,7 @@ class CollectionEditSaveTest {
             editor(again).getPubKeys().value!!.map { it.pubKey }
         )
         assertTrue(PubKeyRequests.contains(token))
-        assertEquals(1, editor(again).importsRequested)
+        assertEquals(1, editor(again).pendingImportCount())
         assertEquals("Cold storage", repository.findById(id)!!.collectionLabel)
         assertEquals(listOf("zpub-1", "zpub-2"), repository.findById(id)!!.pubs.map { it.pubKey })
 
@@ -293,12 +302,12 @@ class CollectionEditSaveTest {
             listOf("zpub-1", "zpub-2", "zpub-added"),
             editor(activity).getPubKeys().value!!.map { it.pubKey }
         )
-        assertEquals(1, editor(activity).importsRequested)
+        assertEquals(1, editor(activity).pendingImportCount())
         activity.findViewById<EditText>(R.id.collectionEdiText).setText("Cold storage renamed")
         val saved = Bundle()
         controller.saveInstanceState(saved).pause().stop().destroy()
 
-        val restarted = Robolectric.buildActivity(CollectionEditActivity::class.java, intent)
+        val restarted = activities.track(Robolectric.buildActivity(CollectionEditActivity::class.java, intent))
             .setup(saved)
             .get()
         ShadowLooper.idleMainLooper()
@@ -390,7 +399,7 @@ class CollectionEditSaveTest {
     }
 
     private fun controllerFor(intent: Intent): ActivityController<CollectionEditActivity> {
-        return Robolectric.buildActivity(CollectionEditActivity::class.java, intent).setup()
+        return activities.track(Robolectric.buildActivity(CollectionEditActivity::class.java, intent)).setup()
     }
 
     private fun launch(intent: Intent): CollectionEditActivity {

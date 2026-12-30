@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tasks screens. Built on the Material Components base theme directly,
+     never on Sentinel's app themes, so no Sentinel colors or fonts leak in. -->
+<resources>
+
+    <style name="Base.Theme.Tasks" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/tasks_primary</item>
+        <item name="colorPrimaryVariant">@color/tasks_primary_container</item>
+        <item name="colorOnPrimary">@color/tasks_on_primary</item>
+        <item name="colorSecondary">@color/tasks_primary</item>
+        <item name="colorSecondaryVariant">@color/tasks_secondary_container</item>
+        <item name="colorOnSecondary">@color/tasks_on_primary</item>
+        <item name="colorSurface">@color/tasks_surface</item>
+        <item name="colorOnSurface">@color/tasks_on_surface</item>
+        <item name="colorOnBackground">@color/tasks_on_surface</item>
+        <item name="colorError">@color/tasks_error</item>
+        <item name="android:colorBackground">@color/tasks_background</item>
+        <item name="android:windowBackground">@color/tasks_background</item>
+        <item name="android:textColorPrimary">@color/tasks_on_surface</item>
+        <item name="android:textColorSecondary">@color/tasks_on_surface_variant</item>
+        <item name="android:statusBarColor">@color/tasks_background</item>
+        <item name="android:navigationBarColor">@color/tasks_surface_tonal</item>
+        <item name="android:windowLightStatusBar">@bool/tasks_light_bars</item>
+        <item name="shapeAppearanceSmallComponent">@style/Tasks.Shape.Small</item>
+        <item name="shapeAppearanceMediumComponent">@style/Tasks.Shape.Medium</item>
+        <item name="shapeAppearanceLargeComponent">@style/Tasks.Shape.Large</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.Tasks.BottomSheet</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.Tasks.Dialog</item>
+        <item name="snackbarStyle">@style/Widget.MaterialComponents.Snackbar</item>
+    </style>
+
+    <style name="Theme.Tasks" parent="Base.Theme.Tasks" />
+
+    <style name="Tasks.Shape.Small" parent="ShapeAppearance.MaterialComponents.SmallComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">12dp</item>
+    </style>
+
+    <style name="Tasks.Shape.Medium" parent="ShapeAppearance.MaterialComponents.MediumComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">16dp</item>
+    </style>
+
+    <style name="Tasks.Shape.Large" parent="ShapeAppearance.MaterialComponents.LargeComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">28dp</item>
+    </style>
+
+    <style name="ThemeOverlay.Tasks.BottomSheet" parent="ThemeOverlay.MaterialComponents.DayNight.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.Tasks.BottomSheet</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+        <item name="android:navigationBarColor">@color/tasks_surface_tonal</item>
+    </style>
+
+    <style name="Widget.Tasks.BottomSheet" parent="Widget.MaterialComponents.BottomSheet.Modal">
+        <item name="backgroundTint">@color/tasks_surface_tonal</item>
+        <item name="shapeAppearanceOverlay">@style/Tasks.Shape.SheetTop</item>
+    </style>
+
+    <style name="Tasks.Shape.SheetTop" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSizeTopLeft">28dp</item>
+        <item name="cornerSizeTopRight">28dp</item>
+        <item name="cornerSizeBottomLeft">0dp</item>
+        <item name="cornerSizeBottomRight">0dp</item>
+    </style>
+
+    <style name="ThemeOverlay.Tasks.Dialog" parent="ThemeOverlay.MaterialComponents.MaterialAlertDialog">
+        <item name="colorPrimary">@color/tasks_primary</item>
+        <item name="colorSurface">@color/tasks_surface_tonal</item>
+        <item name="shapeAppearanceMediumComponent">@style/Tasks.Shape.Large</item>
+    </style>
+
+    <!-- One option of a single-choice set: a checkable outlined pill, mint when checked.
+         Used for the Priority segments and the Due pills in the add and edit sheet. -->
+    <style name="Widget.Tasks.Segment" parent="Widget.MaterialComponents.Button.OutlinedButton">
+        <item name="android:checkable">true</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">@color/tasks_choice_text</item>
+        <item name="backgroundTint">@color/tasks_choice_fill</item>
+        <item name="cornerRadius">24dp</item>
+        <item name="strokeColor">@color/tasks_choice_stroke</item>
+        <item name="strokeWidth">1dp</item>
+    </style>
+
+    <style name="Widget.Tasks.Pill" parent="Widget.Tasks.Segment" />
+
+    <style name="Widget.Tasks.PrimaryButton" parent="Widget.MaterialComponents.Button">
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">@color/tasks_on_primary</item>
+        <item name="android:textSize">16sp</item>
+        <item name="backgroundTint">@color/tasks_primary</item>
+        <item name="cornerRadius">26dp</item>
+    </style>
+
+    <style name="Widget.Tasks.DeleteButton" parent="Widget.MaterialComponents.Button.TextButton">
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">@color/tasks_error</item>
+        <item name="cornerRadius">24dp</item>
+    </style>
+
+    <style name="Widget.Tasks.BottomNavigation" parent="Widget.MaterialComponents.BottomNavigationView">
+        <item name="backgroundTint">@color/tasks_surface_tonal</item>
+        <item name="itemIconTint">@color/tasks_nav_item</item>
+        <item name="itemTextColor">@color/tasks_nav_item</item>
+        <item name="itemRippleColor">@color/tasks_primary_container</item>
+        <item name="labelVisibilityMode">labeled</item>
+    </style>
+
+    <style name="TextAppearance.Tasks.Title" parent="TextAppearance.MaterialComponents.Headline5">
+        <item name="android:textColor">@color/tasks_on_surface</item>
+    </style>
+
+    <!-- The neutral entry used only by the Tasks hand-off. Same pad as the
+         normal entry (AppThemeV3), with a plain window background instead
+         of the splash logo. -->
+    <style name="Base.Theme.TasksEntry" parent="AppThemeV3">
+        <item name="android:windowBackground">@color/tasks_entry_window</item>
+        <item name="android:statusBarColor">@color/tasks_entry_window</item>
+        <item name="statusBarBackground">@color/tasks_entry_window</item>
+        <item name="android:navigationBarColor">@color/tasks_entry_window</item>
+    </style>
+
+    <style name="Theme.TasksEntry" parent="Base.Theme.TasksEntry" />
+
+</resources>

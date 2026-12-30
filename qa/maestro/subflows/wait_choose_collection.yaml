@@ -1,0 +1,14 @@
+# Wait until the Choose collection sheet is open (title visible).
+# Do not require id: createNewCollection to be on screen: that button
+# sits at the bottom of the sheet and is omitted from the hierarchy
+# when several collection rows push it off-screen. scrollUntilVisible
+# from screen-center also misses the sheet list (it swipes the
+# un-scrollable header). Flows that only pick an existing row just
+# need the title. Flows that tap Create new collection must then run
+# reveal_create_new_collection.yaml.
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      text: "Choose collection"
+    timeout: 30000

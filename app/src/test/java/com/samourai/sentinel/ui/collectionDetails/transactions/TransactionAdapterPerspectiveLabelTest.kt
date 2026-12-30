@@ -10,6 +10,7 @@ import com.samourai.sentinel.data.Tx
 import com.samourai.sentinel.data.repository.TxLabelDetail
 import com.samourai.sentinel.data.whirlpool.WhirlpoolConfig
 import com.samourai.sentinel.ui.fragments.TransactionsDetailsBottomSheet
+import com.samourai.sentinel.util.BalanceDisplayFormatter
 import com.samourai.sentinel.ui.utils.PrefsUtil
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -245,10 +246,12 @@ class TransactionAdapterPerspectiveLabelTest {
     }
 
     @Test
-    fun streetModeHidesThePerspectiveLabel() {
+    fun streetModeKeepsThePerspectiveLabelAndMasksTheAmount() {
         prefs.streetMode = true
         val holder = bindOne(row(txid, 2, premixPub, result = 12_500_000L))
-        assertEquals(View.GONE, holder.txLabel.visibility)
+        assertEquals(View.VISIBLE, holder.txLabel.visibility)
+        assertEquals("Whirlpool Premix", holder.txLabel.text.toString())
+        assertEquals(BalanceDisplayFormatter.MASKED_TEXT, holder.txAmount.text.toString())
     }
 
     @Test

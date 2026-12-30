@@ -1,5 +1,6 @@
 package com.samourai.sentinel.ui.dojo
 
+import com.samourai.sentinel.ui.isHostSessionLocked
 import android.Manifest
 import android.app.Application
 import android.content.Context
@@ -32,6 +33,8 @@ import com.invertedx.hummingbird.QRScanner
 import com.samourai.sentinel.R
 import com.samourai.sentinel.api.TlsPolicy
 import com.samourai.sentinel.core.DerivedNetwork
+import com.samourai.sentinel.core.DojoChain
+import com.samourai.sentinel.core.DojoChainWhisper
 import com.samourai.sentinel.core.DojoReportedVersion
 import com.samourai.sentinel.core.NetworkClassifier
 import com.samourai.sentinel.core.SentinelState
@@ -39,8 +42,11 @@ import com.samourai.sentinel.databinding.FragmentBottomsheetViewPagerBinding
 import com.samourai.sentinel.helpers.SafeJson
 import com.samourai.sentinel.helpers.fromJSON
 import com.samourai.sentinel.helpers.readUtf8Capped
+import androidx.lifecycle.Observer
 import com.samourai.sentinel.tor.EnumTorState
 import com.samourai.sentinel.tor.SentinelTorManager
+import com.samourai.sentinel.tor.TorRouting
+import com.samourai.sentinel.tor.TorState
 import com.samourai.sentinel.ui.utils.AndroidUtil
 import com.samourai.sentinel.ui.utils.PermissionResult
 import com.samourai.sentinel.ui.utils.PrefsUtil
@@ -48,9 +54,12 @@ import com.samourai.sentinel.ui.utils.permissionResultOf
 import com.samourai.sentinel.ui.utils.shouldAdmitScan
 import com.samourai.sentinel.ui.views.GenericBottomSheet
 import com.samourai.sentinel.ui.views.applyScannerScreenshotPolicy
+import com.samourai.sentinel.ui.views.hideUntrustedOverlays
+import com.samourai.sentinel.ui.views.refuseObscuredTouches
 import com.samourai.sentinel.util.ImportLimits
 import com.samourai.sentinel.util.OkHttpLogRedaction
 import com.samourai.sentinel.util.apiScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
@@ -168,6 +177,50 @@ internal fun readPairingLogin(response: Response): PairingLogin? {
     }
     if (!response.isSuccessful) return null
     return PairingLogin(readDojoAuthTokens(body), DojoReportedVersion.headerOf(response.headers))
+}
+
+/**
+ * The pairing /auth/login callback. Top-level (#575) so a test can drive
+ * it with a real OkHttp call and the device's org.json, instead of only
+ * calling [readDojoAuthTokens] on a string.
+ *
+ * #293: this callback does not use Call.await. The capped read closes on
+ * the success path; the finally covers a throw before that, and a null
+ * body (close is a no-op). #567: the cap is applied while the socket is
+ * read, and the tokens are parsed (and must be non-empty strings) here,
+ * on the OkHttp thread, before [onLogin] can post anything to main. An
+ * unusable 200 throws in [readPairingLogin]; the catch is the same
+ * failure as a rejected key, and [onLogin] is not called.
+ */
+internal class PairingLoginCallback(
+    private val onRejected: () -> Unit,
+    private val onLogin: (PairingLogin) -> Unit,
+    private val onTransportFailure: () -> Unit,
+) : Callback {
+
+    override fun onResponse(call: Call, response: Response) {
+        try {
+            val login = readPairingLogin(response)
+            if (login == null) {
+                onRejected()
+            } else {
+                onLogin(login)
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "Dojo pairing response was not usable")
+            onRejected()
+        } finally {
+            try {
+                response.body?.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    override fun onFailure(call: Call, e: IOException) {
+        // e.message can be null; `!!` here crashed inside the failure handler.
+        onTransportFailure()
+    }
 }
 
 // ---- #234/#261: the pairing decision, made pure ----
@@ -483,6 +536,11 @@ class DojoConfigureBottomSheet : GenericBottomSheet() {
     // state change, for the whole pairing POST on warm Tor (#260).
     // Every show*() site below latches state and re-renders; the
     // render no longer depends on who wins the view-creation race.
+    private var torOffShown = false
+    private var waitingForTurnOnTorReady = false
+    private var pairingConfirmedWaitingForTor = false
+    private var torTurnOnJob: Job? = null
+    private var torTurnOnObserver: Observer<TorState>? = null
     private var torProgressShown = false
     private var torSuccessShown = false
     private var dojoProgressShown = false
@@ -536,15 +594,31 @@ class DojoConfigureBottomSheet : GenericBottomSheet() {
         }
     }
 
+    private var pairingConfirmDialog: AlertDialog? = null
+
+    private fun dismissPairingConfirmDialog() {
+        pairingConfirmDialog?.dismiss()
+        pairingConfirmDialog = null
+    }
+
     override fun onDestroyView() {
+        dismissPairingConfirmDialog()
         // The scan page shares this dialog window. Closing the sheet
         // puts that window back on Disable Screenshots and does not
         // touch the host activity.
         releasePairingScanWindow()
+        torTurnOnJob?.cancel()
+        torTurnOnJob = null
+        removeTurnOnTorObserver()
         // #231: the page-selected callback dies with the pager's view.
         pagerCallback?.let { binding.pager.unregisterOnPageChangeCallback(it) }
         pagerCallback = null
         super.onDestroyView()
+    }
+
+    override fun onDestroy() {
+        dismissPairingConfirmDialog()
+        super.onDestroy()
     }
 
     // ---- #181 page-event entry points ----
@@ -694,6 +768,15 @@ class DojoConfigureBottomSheet : GenericBottomSheet() {
      */
     private fun renderConnectPageState() {
         val page = connectPage() ?: return
+        if (torOffShown) {
+            page.showTorOff()
+            return
+        }
+        page.hideTorOff()
+        if (!torProgressShown && !torSuccessShown && !dojoProgressShown && !dojoSuccessShown) {
+            page.resetProgress()
+            return
+        }
         if (torProgressShown) page.showTorProgress()
         if (torSuccessShown) page.showTorProgressSuccess()
         if (dojoProgressShown) page.showDojoProgress()
@@ -705,12 +788,15 @@ class DojoConfigureBottomSheet : GenericBottomSheet() {
      * dialog opens BEFORE any network contact - the Dojo never learns
      * the attempt existed until the user taps Pair. Tor bootstrap is
      * not Dojo contact (circuit building touches the Tor network,
-     * never the node), so the daemon still starts at selection: the
-     * bootstrap overlaps the user reading the dialog, and the #260
-     * latch renders the Tor spinner behind it across the
-     * view-creation race. The observer below is indicator-only - the
-     * POST start lives behind the Pair tap now, so the old handoff
-     * latch (torHandoffDone) died with the arm it guarded.
+     * never the node), so the daemon still starts at selection when Tor
+     * Routing is on (or for a manual scan/paste): the bootstrap
+     * overlaps the user reading the dialog, and the #260 latch renders
+     * the Tor spinner behind it across the view-creation race.
+     *
+     * When a cached Community Dojos listing is tapped while Tor Routing
+     * is off (and Tor is not already ON), Tor must not start here: the
+     * connect page latches the Turn on Tor step instead, and Tor starts
+     * only if the user taps Turn on Tor.
      */
     private fun startTorAndPresentPairing() {
         if (pairingAckGate.onPairingSelected() == PairingAckDecision.SHOW_CONFIRMATION) {
@@ -719,9 +805,16 @@ class DojoConfigureBottomSheet : GenericBottomSheet() {
         if (SentinelTorManager.getTorState().state == EnumTorState.ON) {
             // #260: latched, not single-shot - the tor checkmark
             // renders even if the page's view is still mid-creation.
+            torOffShown = false
             torSuccessShown = true
             renderConnectPageState()
+        } else if (pickedFromList && !TorRouting.directoryMayUseTor(prefsUtil)) {
+            torOffShown = true
+            torProgressShown = false
+            torSuccessShown = false
+            renderConnectPageState()
         } else {
+            torOffShown = false
             setUpTor()
             // #170: pairing start, no stomp on the user's toggle.
             SentinelTorManager.start()
@@ -729,7 +822,7 @@ class DojoConfigureBottomSheet : GenericBottomSheet() {
             torProgressShown = true
             renderConnectPageState()
             SentinelTorManager.getTorStateLiveData().observe(this) {
-                if (it.state == EnumTorState.ON) {
+                if (it.state == EnumTorState.ON && !torOffShown) {
                     // #261: indicator-only. The old observer gated
                     // setDo() on the checkmark rendering - a Tor-ON
                     // landing inside the view-creation window dropped
@@ -743,6 +836,92 @@ class DojoConfigureBottomSheet : GenericBottomSheet() {
                 }
             }
         }
+    }
+
+    /**
+     * Connect page: TURN ON TOR tapped. Uses the same TorRouting.enable
+     * path as Settings and Community Dojos (starts Tor once), waits for
+     * Tor readiness, re-checks that Tor Routing is still on, and then
+     * continues the pairing if Pair was already confirmed.
+     */
+    fun onTurnOnTorClicked() {
+        if (!isAdded || !torOffShown) return
+        torOffShown = false
+        waitingForTurnOnTorReady = true
+        torProgressShown = true
+        torSuccessShown = false
+        renderConnectPageState()
+        TorRouting.enable(prefsUtil)
+        observeTurnOnTorReady()
+    }
+
+    private fun removeTurnOnTorObserver() {
+        torTurnOnObserver?.let { SentinelTorManager.getTorStateLiveData().removeObserver(it) }
+        torTurnOnObserver = null
+    }
+
+    private fun observeTurnOnTorReady() {
+        removeTurnOnTorObserver()
+        torTurnOnJob?.cancel()
+        var sawStart = false
+        val observer = Observer<TorState> { state ->
+            sawStart = CommunityDojoTorWait.sawStart(state.state, sawStart)
+            when (CommunityDojoTorWait.onState(state.state, sawStart)) {
+                CommunityDojoTorWait.Action.FETCH_WHEN_READY -> {
+                    if (torTurnOnJob?.isActive == true) return@Observer
+                    torTurnOnJob = lifecycleScope.launch {
+                        val ready = SentinelTorManager.awaitTorReady(TOR_READY_TIMEOUT_MS)
+                        if (!isAdded) return@launch
+                        removeTurnOnTorObserver()
+                        waitingForTurnOnTorReady = false
+                        if (prefsUtil.enableTor != true) {
+                            pairingConfirmedWaitingForTor = false
+                            torProgressShown = false
+                            torSuccessShown = false
+                            dojoProgressShown = false
+                            torOffShown = true
+                            renderConnectPageState()
+                            return@launch
+                        }
+                        if (!ready) {
+                            if (pairingConfirmedWaitingForTor) {
+                                pairingConfirmedWaitingForTor = false
+                                dismissAllOrToast(false)
+                            } else {
+                                torProgressShown = false
+                                torOffShown = true
+                                renderConnectPageState()
+                            }
+                            return@launch
+                        }
+                        torSuccessShown = true
+                        renderConnectPageState()
+                        if (pairingConfirmedWaitingForTor) {
+                            pairingConfirmedWaitingForTor = false
+                            dojoProgressShown = true
+                            renderConnectPageState()
+                            setDojo()
+                        }
+                    }
+                }
+                CommunityDojoTorWait.Action.FAIL -> {
+                    removeTurnOnTorObserver()
+                    torTurnOnJob?.cancel()
+                    waitingForTurnOnTorReady = false
+                    if (pairingConfirmedWaitingForTor) {
+                        pairingConfirmedWaitingForTor = false
+                        dismissAllOrToast(false)
+                    } else {
+                        torProgressShown = false
+                        torOffShown = true
+                        renderConnectPageState()
+                    }
+                }
+                CommunityDojoTorWait.Action.WAIT -> Unit
+            }
+        }
+        torTurnOnObserver = observer
+        SentinelTorManager.getTorStateLiveData().observe(this, observer)
     }
 
     /**
@@ -812,60 +991,23 @@ class DojoConfigureBottomSheet : GenericBottomSheet() {
 
             val request = pairingLoginRequest(pairing)
 
-            client.newCall(request).enqueue(object : Callback {
-
-                override fun onResponse(call: Call, response: Response) {
-                    // #293: this callback does not use Call.await. The capped
-                    // read closes on the success path; the finally covers a
-                    // throw before that, and a null body (close is a no-op).
-                    // #567: the cap is applied while the socket is read.
-                    try {
-                        // #567: tokens are strings before anything is saved,
-                        // and before the main looper runs. An unusable 200
-                        // throws in readPairingLogin; the catch below is the
-                        // same failure toast as a rejected key, and
-                        // commitPairing is not called.
-                        val login = readPairingLogin(response)
-                        if (login == null) {
-                            // #261: newly reachable AFTER consent - the
-                            // deliberate wording lives in dismissAllOrToast.
-                            dismissAllOrToast(false)
-                        } else {
-                            // #261: consent is already spent - the Pair tap
-                            // preceded this response - so a 200 commits
-                            // directly. The gate has nothing left to decide
-                            // here (its old arm was the dialog, which now
-                            // opens on selection); the pairing, the auth
-                            // tokens and the Dojo's reported version ride the
-                            // mainHandler closure into commitPairing(), the
-                            // exact commit body #234 gated and #256 receipted.
-                            mainHandler.post { commitPairing(pairing, login) }
-                        }
-                    } catch (e: Exception) {
-                        Timber.w(e, "Dojo pairing response was not usable")
-                        dismissAllOrToast(false)
-                    } finally {
-                        try {
-                            response.body?.close()
-                        } catch (_: Exception) {
-                        }
-                    }
-                }
-
-                override fun onFailure(call: Call, e: IOException) {
-                    // e.message can be null; `!!` here crashed inside the failure handler.
-                    // #176: this arm decides nothing on the OkHttp dispatcher
-                    // thread anymore - everything routes through the main
-                    // looper. The old uncapped sleep-and-re-POST spin (5 s
-                    // on this very thread) was first capped by the
-                    // numRetries timer arm; #261 removes the auto-retry
-                    // entirely: a retry starts a fresh decision in a fresh
-                    // sheet, never a re-POST behind a spent gate.
-                    mainHandler.post {
-                        dismissAllOrToast(false)
-                    }
-                }
-            })
+            client.newCall(request).enqueue(
+                PairingLoginCallback(
+                    // #261: newly reachable AFTER consent - the deliberate
+                    // wording lives in dismissAllOrToast.
+                    onRejected = { dismissAllOrToast(false) },
+                    // #261: consent is already spent - the Pair tap preceded
+                    // this response - so a 200 commits directly. The
+                    // pairing, the auth tokens and the Dojo's reported
+                    // version ride the mainHandler closure into
+                    // commitPairing(), the exact commit body #234 gated and
+                    // #256 receipted.
+                    onLogin = { login -> mainHandler.post { commitPairing(pairing, login) } },
+                    // #176 / #261: nothing is decided on the OkHttp
+                    // dispatcher thread; no auto-retry.
+                    onTransportFailure = { mainHandler.post { dismissAllOrToast(false) } },
+                )
+            )
         } catch (e: Exception) {
             // #159: a failed pairing must not fire the listener - the
             // contract is "pairing live, endpoints set"; firing on a
@@ -940,7 +1082,19 @@ class DojoConfigureBottomSheet : GenericBottomSheet() {
         )
         // Who signed the picked listing: the full code its signature proved.
         val signer = prePairSigner(pendingSignerPin.forDialog(), snapshot, pairing.pairing?.url)
-        dialogViews.bindSigner(signer) { code -> context?.let { PayNymPage.openSigner(it, lifecycleScope, code) } }
+        dialogViews.bindSigner(signer) { code ->
+            val ctx = context ?: return@bindSigner
+            val job = PayNymPage.openSigner(
+                ctx,
+                lifecycleScope,
+                code,
+                start = CoroutineStart.LAZY,
+            ) { opened ->
+                if (dialogViews.root.isAttachedToWindow) dialogViews.endPayNymLookup(opened)
+            }
+            dialogViews.beginPayNymLookup(job)
+            job.start()
+        }
         if (signer != null) dialogViews.showIdentityLoading()
         bindDetailRow(view, R.id.dojoPairingJurisdictionRow, R.id.dojoPairingJurisdictionValue, rows.jurisdiction)
         // #250: the network guard - evidence at dialog time, the
@@ -973,6 +1127,29 @@ class DojoConfigureBottomSheet : GenericBottomSheet() {
         val appNetworkName = networkName(prefsUtil.testnet == true)
         val evidenceName = (declaredNetwork ?: NetworkClassifier.fromUrl(pairingUrl))
             ?.let { networkName(it == DerivedNetwork.TESTNET) }
+        // #351: the chain guard, one level under the network decision.
+        // The network decision above stays the only mainnet authority;
+        // this warns on the #348 shape alone - app in testnet mode (its
+        // generation is testnet3, SentinelState resolves
+        // fromID(ID_TESTNET)) against a differently-mounted testnet
+        // index. Convention evidence only, so the warning is loud but
+        // Pair stays available - a relabelled mount could false-positive;
+        // the refuse arm below stays driven by the network decision,
+        // never this one. Mainnet-mode mismatches stay with the network
+        // guard - one warning per dialog.
+        val chainDecision = pairingChainDecision(
+            appIsTestnet = prefsUtil.testnet == true,
+            whisper = DojoChainWhisper.fromUrl(pairingUrl),
+        )
+        val chainMessage =
+            if (chainDecision == PairingChainDecision.CONFIRM_CHAIN_MISMATCH) {
+                "\n\n" + getString(
+                    R.string.dojo_pairing_chain_mismatch,
+                    DojoChainWhisper.fromUrl(pairingUrl)?.let { chainName(it) } ?: "",
+                )
+            } else {
+                ""
+            }
         val message = getString(R.string.dojo_pairing_confirm_message) + when (decision) {
             is PairingNetworkDecision.ProceedAndSetNetwork ->
                 "\n\n" + getString(
@@ -992,7 +1169,7 @@ class DojoConfigureBottomSheet : GenericBottomSheet() {
                     appNetworkName
                 )
             else -> ""
-        }
+        } + chainMessage
         // The message sits inside the scrolling view, not on the builder:
         // setMessage plus setView gives the dialog two middle panels, and a
         // tall body then pushes Pair / Don't pair off screen.
@@ -1014,23 +1191,40 @@ class DojoConfigureBottomSheet : GenericBottomSheet() {
         dialog.setCanceledOnTouchOutside(false)
         // A setMessage message is read with the dialog; this one sits in the
         // custom view, so screen readers are told it when the dialog opens.
-        dialog.setOnShowListener { messageView.announceForAccessibility(message) }
+        // #565: hide overlays on the dialog window before and on show,
+        // and refuse fully / partially obscured taps on Pair and Don't
+        // pair so pre-31 still has a view-level filter.
+        dialog.window?.hideUntrustedOverlays()
+        dialog.setOnShowListener {
+            messageView.announceForAccessibility(message)
+            dialog.window?.hideUntrustedOverlays()
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.refuseObscuredTouches()
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.refuseObscuredTouches()
+        }
+        pairingConfirmDialog?.dismiss()
+        pairingConfirmDialog = dialog
         dialog.show()
         // The signer's PayNym avatar and +name, looked up now that the dialog
         // is open, from the signed code, over Tor only (PayNymLookup). This
         // goes to PayNym's onion, not to the Dojo: the Dojo still sees
         // nothing before Pair. Closing the dialog cancels the lookup.
-        if (signer != null) {
+        val identityJob = if (signer != null) {
             val lookup = PayNymLookup(
                 PayNymCache.forDirectory(requireContext().applicationContext.noBackupFilesDir),
                 torProxy = { SentinelTorManager.getProxy() },
             )
-            val job = lifecycleScope.launch {
+            lifecycleScope.launch {
                 val result = lookup.load(signer.code)
                 val image = withContext(Dispatchers.Default) { PayNymAvatarImage.decode(result.avatarPng) }
                 if (dialog.isShowing) dialogViews.showIdentity(image, result.name)
             }
-            dialog.setOnDismissListener { job.cancel() }
+        } else {
+            null
+        }
+        dialog.setOnDismissListener {
+            if (pairingConfirmDialog === dialog) pairingConfirmDialog = null
+            identityJob?.cancel()
+            dialogViews.cancelPayNymLookup()
         }
         // #250: the refuse arm is read-only - the reason renders and
         // Pair cannot fire; Decline is the one way out, spending the
@@ -1082,6 +1276,17 @@ class DojoConfigureBottomSheet : GenericBottomSheet() {
         getString(if (isTestnet) R.string.network_testnet else R.string.network_mainnet)
 
     /**
+     * #351: the chain names for the mismatch warning. Spelled out, not
+     * capitalized enum names: "testnet4" reads as the chain everyone
+     * knows; the network names (Testnet/Mainnet) stay with [networkName].
+     */
+    private fun chainName(chain: DojoChain): String = when (chain) {
+        DojoChain.TESTNET_3 -> "testnet3"
+        DojoChain.TESTNET_4 -> "testnet4"
+        DojoChain.TESTNET_5 -> "testnet5"
+    }
+
+    /**
      * #261: Pair tapped - the consent is spent and the connect
      * starts. The gate resolves to START_CONNECT exactly once; any
      * double-tap that lands before the dialog window closes is a
@@ -1095,6 +1300,10 @@ class DojoConfigureBottomSheet : GenericBottomSheet() {
         if (pairingAckGate.onUserConfirmed() != PairingAckDecision.START_CONNECT) return
         // Pair: the list has done its job; the connect page shows the progress.
         if (pickedFromList) communityDojoList()?.dismiss()
+        if (torOffShown || waitingForTurnOnTorReady) {
+            pairingConfirmedWaitingForTor = true
+            return
+        }
         dojoProgressShown = true
         renderConnectPageState()
         setDojo()
@@ -1313,8 +1522,19 @@ class DojoConfigureBottomSheet : GenericBottomSheet() {
         payload = ""
         pickedFromList = false
         connectStarted = false
+        torOffShown = false
+        waitingForTurnOnTorReady = false
+        pairingConfirmedWaitingForTor = false
+        torTurnOnJob?.cancel()
+        torTurnOnJob = null
+        removeTurnOnTorObserver()
+        torProgressShown = false
+        torSuccessShown = false
+        dojoProgressShown = false
+        dojoSuccessShown = false
         pairingAckGate.rearmAfterDecline()
         binding.pager.setCurrentItem(0, false)
+        renderConnectPageState()
     }
 
     private fun setUpTor() {
@@ -1449,6 +1669,9 @@ class DojoNodeInstructions : Fragment() {
 class DojoConnectFragment : Fragment() {
 
 
+    private lateinit var stepsContainer: View
+    private lateinit var torOff: View
+    private lateinit var enableTorButton: MaterialButton
     private lateinit var checkImageTor: ImageView
     private lateinit var checkImageDojo: ImageView
     private lateinit var progressTor: ProgressBar
@@ -1463,6 +1686,9 @@ class DojoConnectFragment : Fragment() {
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
         val view = inflater.inflate(R.layout.bottomsheet_dojo_connection, container, false)
+        stepsContainer = view.findViewById(R.id.dojoConnectSteps)
+        torOff = view.findViewById(R.id.dojoConnectTorOff)
+        enableTorButton = view.findViewById(R.id.dojoConnectEnableTor)
         progressTor = view.findViewById(R.id.progressTor)
         checkImageTor = view.findViewById(R.id.checkImageTor)
 
@@ -1474,7 +1700,30 @@ class DojoConnectFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        enableTorButton.setOnClickListener {
+            (parentFragment as? DojoConfigureBottomSheet)?.onTurnOnTorClicked()
+        }
         (parentFragment as? DojoConfigureBottomSheet)?.onConnectViewReady()
+    }
+
+    fun showTorOff() {
+        if (view == null) return
+        stepsContainer.visibility = View.GONE
+        torOff.visibility = View.VISIBLE
+    }
+
+    fun hideTorOff() {
+        if (view == null) return
+        torOff.visibility = View.GONE
+        stepsContainer.visibility = View.VISIBLE
+    }
+
+    fun resetProgress() {
+        if (view == null) return
+        progressTor.visibility = View.INVISIBLE
+        checkImageTor.visibility = View.INVISIBLE
+        progressDojo.visibility = View.INVISIBLE
+        checkImageDojo.visibility = View.INVISIBLE
     }
 
     fun showTorProgress() {
@@ -1587,6 +1836,7 @@ class ScanFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        if (isHostSessionLocked()) return
         if (AndroidUtil.isPermissionGranted(Manifest.permission.CAMERA, appContext)) {
             mCodeScanner?.startScanner()
         } else {

@@ -22,6 +22,11 @@ import com.samourai.wallet.psbt.PSBT
 import com.samourai.wallet.segwit.SegwitAddress
 import com.samourai.wallet.segwit.bech32.Bech32UtilGeneric
 import com.samourai.wallet.util.XPUB
+import com.samourai.sentinel.data.repository.CollectionTxSyncResult
+import com.samourai.sentinel.service.InboundCollectionRefreshCoordinator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -51,6 +56,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Test
@@ -551,6 +557,189 @@ class PsbtFileExportTest {
         assertEquals(listOf("partial"), provider.deletedIds)
     }
 
+    @Test
+    fun editingTheAmountFeeOrDestinationAfterComposeDropsTheSnapshot() {
+        val coin = wallet.funded(1_000_000L, 0)
+        val edits: List<Pair<String, (SendViewModel) -> Unit>> = listOf(
+            "amount" to { vm -> vm.setAmountSats(60_000L) },
+            "spend-all" to { vm -> vm.setSpendAll(1_000_000L) },
+            "fee" to { vm -> vm.setFee(2000f) },
+            "destination" to { vm -> vm.setDestinationAddress(wallet.externalAddress) },
+        )
+        for ((name, edit) in edits) {
+            val vm = review(compose(coin))
+            assertNotNull(name, vm.getPsbtBytes())
+            edit(vm)
+            assertNull("$name edit must drop the snapshot", vm.getPsbtBytes())
+            assertEquals("$name edit must clear the hex", "", vm.psbtLive.value)
+            assertEquals(
+                "$name edit must close the review",
+                R.string.send_review_edited,
+                vm.freshReview.value,
+            )
+        }
+    }
+
+    @Test
+    fun anEditWithNoReviewHeldSaysNothing() {
+        val vm = SendViewModel()
+        vm.use(compose(wallet.funded(1_000_000L, 0)))
+        vm.setAmountSats(60_000L)
+        vm.setFee(2000f)
+        assertNull(vm.freshReview.value)
+    }
+
+    @Test
+    fun theDiagramDrawsTheSnapshotsDestinationNotTheFieldsCurrentText() {
+        val coin = wallet.funded(1_000_000L, 0)
+        val vm = SendViewModel()
+        vm.use(compose(coin))
+        vm.markValid(true)
+        vm.diagramLabels = { emptyMap<String, String>() to emptyMap() }
+        val field = SendViewModel::class.java.getDeclaredField("address")
+        field.isAccessible = true
+        field.set(vm, wallet.externalAddress)
+        assertTrue(vm.makeTx())
+        // Move the live field behind the ViewModel's back: the diagram
+        // must still be the one for the transaction that was composed.
+        field.set(vm, wallet.funded(1L, 5).utxo.addr)
+        vm.buildTxDiagram()
+        var diagram: TxDiagram? = null
+        for (attempt in 0 until 200) {
+            shadowOf(Looper.getMainLooper()).idle()
+            diagram = vm.txDiagram.value
+            if (diagram != null) break
+            Thread.sleep(25)
+        }
+        assertNotNull(diagram)
+        assertEquals(50_000L, diagram!!.paymentSats)
+        assertEquals(
+            1,
+            diagram.rows.count { it.kind == TxDiagramRow.Kind.DESTINATION },
+        )
+    }
+
+    @Test
+    fun aCancelledSnapshotReadIsRethrownAndAnErrorIsNotSwallowed() {
+        val coin = wallet.funded(1_000_000L, 0)
+        for (failure in listOf(CancellationException("cancelled"), BoomError())) {
+            val vm = SendViewModel()
+            val composer = compose(coin)
+            composer.plant(ThrowingPsbt(composer.getPSBT()!!, failure))
+            vm.use(composer)
+            vm.markValid(true)
+            try {
+                vm.makeTx()
+                fail("${failure.javaClass.simpleName} must propagate out of makeTx")
+            } catch (e: Throwable) {
+                assertSame(failure, e)
+            }
+            assertNull(vm.getPsbtBytes())
+        }
+        // An ordinary failure is still a refusal, not a crash.
+        val vm = SendViewModel()
+        val composer = compose(coin)
+        composer.plant(ThrowingPsbt(composer.getPSBT()!!, IllegalStateException("bad")))
+        vm.use(composer)
+        vm.markValid(true)
+        assertFalse(vm.makeTx())
+        assertEquals(SendViewModel.PsbtSnapshotError.UNUSABLE, vm.takeSnapshotError())
+    }
+
+    @Test
+    fun theIndependentReceiveScriptMatchesTheWalkForEveryAddressType() {
+        for (type in listOf(AddressTypes.BIP44, AddressTypes.BIP49, AddressTypes.BIP84)) {
+            for (index in intArrayOf(0, 1, 7, 40)) {
+                val address = derivedReceiveAddress(wallet.zpub, type, index)!!
+                val script = independentReceiveScript(wallet.zpub, type, index)!!
+                assertArrayEquals(
+                    "$type/$index",
+                    TransactionComposer.outputScriptFor(address),
+                    script,
+                )
+                assertTrue(walkAddressMatches(address, wallet.zpub, type, index))
+                // The next index is a different script.
+                assertFalse(walkAddressMatches(address, wallet.zpub, type, index + 1))
+            }
+        }
+        assertNull(independentReceiveScript(wallet.zpub, AddressTypes.ADDRESS, 0))
+        assertNull(independentReceiveScript("not-a-key", AddressTypes.BIP84, 0))
+        assertNull(independentReceiveScript(wallet.zpub, AddressTypes.BIP84, -1))
+    }
+
+    @Test
+    fun anInjectedMismatchOrAnUndecodableAddressRefusesTheWalkAddress() {
+        val address = derivedReceiveAddress(wallet.zpub, AddressTypes.BIP84, 3)!!
+        val other = TransactionComposer.outputScriptFor(wallet.externalAddress)
+        assertFalse(
+            walkAddressMatches(
+                address, wallet.zpub, AddressTypes.BIP84, 3,
+                expectedScript = { _, _, _ -> other },
+            )
+        )
+        assertFalse(
+            walkAddressMatches(
+                address, wallet.zpub, AddressTypes.BIP84, 3,
+                expectedScript = { _, _, _ -> null },
+            )
+        )
+        assertFalse(walkAddressMatches("garbage", wallet.zpub, AddressTypes.BIP84, 3))
+        // Upper-case spelling of the same bech32 address still matches by script.
+        assertTrue(walkAddressMatches(address.uppercase(), wallet.zpub, AddressTypes.BIP84, 3))
+    }
+
+    @Test
+    fun savingOverALongerProviderDocumentCannotKeepTheOldTail() {
+        val bytes = review(
+            compose(wallet.funded(1_000_000L, 0))
+        ).getPsbtBytes()!!
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val provider = installPickerDocumentsProvider(context)
+        val binary = provider.put(
+            "longer-binary",
+            bytes + ByteArray(257) { 0x55 },
+        )
+        val reviewedText = Hex.toHexString(bytes)
+        val text = provider.put(
+            "longer-text",
+            (reviewedText + "55".repeat(257)).toByteArray(Charsets.UTF_8),
+        )
+
+        val saved = PsbtFileExport.write(
+            bytes = bytes,
+            params = params(),
+            documentAlreadyExists = true,
+            open = { context.contentResolver.openOutputStream(binary, "rwt") },
+            delete = { PsbtFileExport.deleteExportedDocument(context, binary) },
+        )
+        val savedText = PsbtFileExport.writeText(
+            text = reviewedText,
+            params = params(),
+            documentAlreadyExists = true,
+            open = { context.contentResolver.openOutputStream(text, "rwt") },
+            delete = { PsbtFileExport.deleteExportedDocument(context, text) },
+        )
+
+        assertTrue(saved is PsbtFileExport.Outcome.Saved)
+        assertTrue(savedText is PsbtFileExport.Outcome.Saved)
+        assertEquals(listOf("rwt", "rwt"), provider.openedModes)
+        assertArrayEquals(
+            "Binary export must contain exactly the reviewed bytes",
+            bytes,
+            provider.documentBytes("longer-binary"),
+        )
+        assertArrayEquals(
+            "Text export must contain exactly the reviewed hex",
+            reviewedText.toByteArray(Charsets.UTF_8),
+            provider.documentBytes("longer-text"),
+        )
+    }
+
+    private class ThrowingPsbt(source: PSBT, private val failure: Throwable) :
+        PSBT(source.transaction) {
+        override fun toBytes(): ByteArray = throw failure
+    }
+
     private fun withoutUtxoTypes(bytes: ByteArray, drop: Set<Int>): ByteArray {
         val parsed = PSBT.fromBytes(bytes, params())
         val kept = parsed.psbtInputs.filter { entry ->
@@ -580,7 +769,7 @@ class PsbtFileExportTest {
                     inputUtxos = arrayListOf(funded.utxo),
                     inputAddress = wallet.externalAddress,
                     inputFee = 1000L,
-                    inputAmount = 50_000.0,
+                    inputAmountSats = 50_000L,
                     explicitSelection = true,
                 )
                 assertTrue(ok)
@@ -704,7 +893,7 @@ class PsbtFileExportTest {
         private fun installDispatcher() {
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
-                    val txid = request.path!!.substringAfter("/tx/").removeSuffix("/HEX")
+                    val txid = request.path!!.substringAfter("/tx/").removeSuffix("/hex")
                     val hex = served[txid]
                         ?: return MockResponse().setResponseCode(404)
                             .setBody("""{"status":"error"}""")
@@ -727,6 +916,13 @@ class PsbtFileExportTest {
                         single { prefs }
                         single { CollectionRepository() }
                         single { ApiService() }
+                        single {
+                            InboundCollectionRefreshCoordinator(
+                                scope = CoroutineScope(Dispatchers.Unconfined),
+                                awaitReady = { false },
+                                refresh = { CollectionTxSyncResult.Indeterminate() },
+                            )
+                        }
                         single { SentinelCollectionStore() }
                         single { DojoUtility() }
                     }

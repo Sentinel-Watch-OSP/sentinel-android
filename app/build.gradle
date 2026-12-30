@@ -260,6 +260,19 @@ android {
     lint {
         abortOnError = false
         checkReleaseBuilds = false
+        // fatal += 'NewApi' has no effect in a regular build: abortOnError is
+        // false and checkReleaseBuilds is false, so assemble does not run or
+        // fail on lint. The CI NewApi-only pass (see build-staging-apk.yml)
+        // is the real guard.
+        fatal += 'NewApi'
+        if (findProperty('sentinel.lintNewApiOnly') == 'true') {
+            abortOnError = true
+            checkOnly += 'NewApi'
+            // Android library modules such as hummingbird-android are included.
+            // Java-library modules are not: lint has no minSdk for them, so CI
+            // runs scripts/lint-newapi-java-libraries.sh instead.
+            checkDependencies = true
+        }
     }
     // #210: Robolectric needs the merged app resources + manifest on the
     // classpath so the bottom-sheet recreation test can inflate real
@@ -282,6 +295,12 @@ def logcatGates = files(
 )
 tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
     inputs.files(logcatGates)
+    // Robolectric fetches its android-all jars at test time. Maven Central
+    // rate-limits shared GitHub runner IPs (HTTP 429); CI can pass a mirror.
+    def robolectricRepoUrl = findProperty("sentinel.robolectricRepoUrl")
+    if (robolectricRepoUrl) {
+        systemProperty "robolectric.dependency.repo.url", robolectricRepoUrl
+    }
 }
 
 dependencies {
@@ -290,7 +309,6 @@ dependencies {
     def lifecycle_version = "2.2.0"
     def coroutines_version = '1.10.2'
     def koin_version = '2.2.3'
-    def topl_android_version = "2.1.2"
     def room_version = "2.7.1"
 
     configurations.all {
@@ -332,14 +350,12 @@ implementation 'it.unimi.dsi:fastutil:8.3.0'   // boltzmann public API exposes f
         }
     }
 
-    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
-    implementation 'com.squareup.okhttp3:logging-interceptor:4.12.0'
-    implementation 'com.squareup.picasso:picasso:2.8'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.1'
+    implementation 'com.squareup.okhttp3:logging-interceptor:4.12.1'
     implementation 'com.jakewharton.timber:timber:4.7.1'
 
     // AndroidX libs
     implementation 'androidx.appcompat:appcompat:1.4.2'
-    implementation 'androidx.activity:activity-compose:1.5.0'
     implementation 'androidx.multidex:multidex:2.0.1'
     implementation 'androidx.legacy:legacy-support-v4:1.0.0'
     implementation 'androidx.preference:preference-ktx:1.1.1'
@@ -362,7 +378,6 @@ implementation 'it.unimi.dsi:fastutil:8.3.0'   // boltzmann public API exposes f
 
     // optional - Kotlin Extensions and Coroutines support for Room
     implementation "androidx.room:room-ktx:$room_version"
-    implementation "androidx.room:room-rxjava2:$room_version"
     // Robolectric: Android Context for Room in-memory unit tests (#5)
     testImplementation "org.robolectric:robolectric:4.14.1"
     testImplementation "androidx.test:core:1.6.1"
@@ -375,7 +390,7 @@ implementation 'it.unimi.dsi:fastutil:8.3.0'   // boltzmann public API exposes f
 
     //Test Libs
     testImplementation "junit:junit:4.13.2"
-    testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
+    testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.1'
     // The android.jar used for unit tests stubs org.json to throw
     // "not mocked", so tests that parse JSON need the real implementation.
     testImplementation 'org.json:json:20260814'
@@ -387,10 +402,20 @@ implementation 'it.unimi.dsi:fastutil:8.3.0'   // boltzmann public API exposes f
     implementation "io.github.rodvar.kmp-tor:resource-noexec-tor:409.16.0"
     implementation (project(':hummingbird-android'))
     implementation ('com.sparrowwallet:hummingbird:1.7.4')
-    implementation "com.mikepenz:itemanimators:1.1.0"
 }
-repositories {
-    mavenCentral()
+
+// #573: lock the classpaths that ship in a release APK. The resolved
+// versions are recorded in app/gradle.lockfile, so a transitive version
+// cannot move without a reviewed lockfile diff. STRICT also fails the build
+// when a locked configuration has no lock state. Regenerate with
+// scripts/update-dependency-verification.sh (see README.md).
+dependencyLocking {
+    lockMode = LockMode.STRICT
+}
+configurations.configureEach {
+    if (name ==~ /(staging|production)Release(Compile|Runtime)Classpath/) {
+        resolutionStrategy.activateDependencyLocking()
+    }
 }
 
 

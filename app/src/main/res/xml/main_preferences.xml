@@ -6,6 +6,13 @@
         app:allowDividerBelow="true"
         app:title="Wallet">
 
+        <Preference
+            app:icon="@drawable/ic_alert"
+            app:key="legacySentinel"
+            app:persistent="false"
+            app:summary="@string/legacy_sentinel_summary"
+            app:title="@string/legacy_sentinel_title" />
+
         <CheckBoxPreference
             app:icon="@drawable/ic_baseline_lock_24"
             app:key="pinEnabled"
@@ -33,6 +40,13 @@
             app:persistent="false"
             android:defaultValue="false"
             android:key="streetMode" />
+
+        <CheckBoxPreference
+            app:title="@string/hide_as_tasks_title"
+            android:summary="@string/hide_as_tasks_summary"
+            app:persistent="false"
+            android:defaultValue="false"
+            android:key="hideAsTasks" />
 
         <com.samourai.sentinel.ui.settings.WhirlpoolAutoLabelsPreference
             app:key="whirlpoolAutoLabels"
@@ -155,6 +169,11 @@
             app:key="rescanXpub"
             app:summary="@string/rescan_xpub_settings_summary"
             app:title="@string/rescan_xpub_title" />
+
+        <Preference
+            app:key="gapProbe"
+            app:summary="@string/gap_probe_settings_summary"
+            app:title="@string/gap_probe_menu" />
 
     </PreferenceCategory>
 

@@ -13,6 +13,7 @@ import com.invertedx.hummingbird.BbqrSkipReason
 import com.invertedx.hummingbird.QrPerf
 import com.samourai.sentinel.R
 import com.sparrowwallet.hummingbird.URDecoder
+import com.sparrowwallet.hummingbird.UR
 import com.sparrowwallet.hummingbird.registry.RegistryType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -22,6 +23,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.samourai.sentinel.helpers.JsonSource
+import com.samourai.sentinel.helpers.SafeJson
+import org.json.JSONException
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 
@@ -191,9 +195,27 @@ class ImportLabelsScanBottomSheet : BottomSheetDialogFragment() {
 
     private fun labelsFromUR(result: URDecoder.Result): String? {
         if (result.ur.registryType != RegistryType.BYTES) return null
-        val text = runCatching {
+        // #697: decodeFromRegistry declares UR.InvalidCBORException and the
+        // registry bytes are not always a ByteArray, so the cast can fail.
+        // Nothing else is caught: runCatching here used to swallow every
+        // Throwable, including CancellationException and Errors.
+        // hummingbird 1.7.4's decodeFromRegistry runs
+        // CborDecoder.decode(bytes).get(0) outside its CborException
+        // handler, so a bytes UR with an empty CBOR payload (for example
+        // "ur:bytes/aeaeaeae") throws IndexOutOfBoundsException. Refuse an
+        // empty payload before the library sees it, and catch the
+        // IndexOutOfBoundsException as a second guard.
+        val cborBytes = result.ur.cborBytes
+        if (cborBytes == null || cborBytes.isEmpty()) return null
+        val text = try {
             String(result.ur.decodeFromRegistry() as ByteArray, StandardCharsets.UTF_8)
-        }.getOrElse { return null }
+        } catch (_: UR.InvalidCBORException) {
+            null
+        } catch (_: ClassCastException) {
+            null
+        } catch (_: IndexOutOfBoundsException) {
+            null
+        } ?: return null
         return if (isValidLabelsJsonl(text)) text else null
     }
 }
@@ -244,7 +266,14 @@ internal class LabelScanGate(
 
 fun isValidLabelsJsonl(text: String): Boolean {
     val firstLine = text.lineSequence().firstOrNull { it.isNotBlank() } ?: return false
-    return runCatching { JSONObject(firstLine) }.isSuccess
+    // #555: scanned label lines are untrusted; SafeJson caps depth
+    // and value count before org.json runs.
+    return try {
+        SafeJson.parseObject(firstLine, JsonSource.LOCAL)
+        true
+    } catch (_: JSONException) {
+        false
+    }
 }
 
 sealed class LabelQrPayload {

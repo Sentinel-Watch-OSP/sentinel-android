@@ -1,0 +1,64 @@
+# Ad-hoc: on A0 (total already 0.30 BTC after refresh, unconfirmed deposit included)
+# paste To, tap total, compose spend-all. Never tap Broadcast.
+appId: ${APP_ID}
+name: SENDMAX-ARRIVING-COMPOSE
+tags: [p0, send, sendmax, rc3]
+---
+- runFlow:
+    file: ../subflows/open_collection.yaml
+    env: { COLLECTION: "A0" }
+- tapOn: { id: "bottom_nav_send" }
+- scrollUntilVisible:
+    element: { id: "composeBtn" }
+    direction: DOWN
+    timeout: 30000
+- extendedWaitUntil: { visible: { id: "composeBtn" }, timeout: 30000 }
+- extendedWaitUntil:
+    visible: { id: "totalBTC", text: "0.30000000 BTC" }
+    timeout: 60000
+    label: "A0 total still includes the unconfirmed 1e6-sat deposit"
+- copyTextFrom: { id: "totalBTC" }
+- evalScript:
+    script: "${output.beforeSats = Math.round(parseFloat(String(maestro.copiedText).replace(/[^0-9.]/g,''))*1e8)}"
+    label: "Total before spend-all compose"
+- runScript: { file: ../scripts/js/clip_set.js, env: { TEXT: "${TB1_ADDR}" }, label: "clipboard = throwaway tb1 address" }
+- tapOn: { id: "text_input_end_icon", index: 0, label: "Paste icon in the To field" }
+- assertVisible: { id: "btcAddress", text: "${TB1_ADDR}" }
+- takeScreenshot: SENDMAX-ARRIVING-COMPOSE-before
+- tapOn: { id: "totalBTC", label: "Tap Total available amount (includes unconfirmed unspent)" }
+- extendedWaitUntil:
+    visible: { text: "Verifying unspents with Dojo…" }
+    timeout: 8000
+    optional: true
+    label: "Watch for Verifying unspents with Dojo… (may be brief)"
+- takeScreenshot: SENDMAX-ARRIVING-COMPOSE-verifying
+- scrollUntilVisible:
+    element: { id: "composeBtn" }
+    direction: DOWN
+    timeout: 30000
+- runFlow:
+    when:
+      visible: { id: "composeBtn", enabled: true }
+    commands:
+      - tapOn: { id: "composeBtn", label: "COMPOSE (only if still on the form)" }
+- extendedWaitUntil:
+    visible: { id: "psbtQRCode|psbtCopyBtn|unsignedTxView|broadCastTransactionBtn" }
+    timeout: 180000
+    label: "Unsigned Transaction screen after spend-all (never tap Broadcast)"
+- assertVisible: { id: "broadCastTransactionBtn", label: "Unsigned Transaction screen (BROADCAST is never tapped)" }
+- takeScreenshot: SENDMAX-ARRIVING-COMPOSE-unsigned
+- scrollUntilVisible:
+    element: { id: "totalMinerFee" }
+    direction: DOWN
+    timeout: 20000
+    optional: true
+- runFlow:
+    when:
+      visible: { id: "totalMinerFee" }
+    commands:
+      - assertVisible: { id: "totalMinerFee", text: "[0-9.]+ BTC", label: "Total miner fee shown" }
+      - takeScreenshot: SENDMAX-ARRIVING-COMPOSE-fee
+- back
+- assertVisible: { id: "composeBtn", label: "Back on the Send form (never Broadcast)" }
+- assertNotVisible: { id: "broadCastTransactionBtn" }
+- back

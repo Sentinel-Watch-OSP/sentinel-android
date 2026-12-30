@@ -1,0 +1,32 @@
+appId: ${APP_ID}
+name: IMPORT-FUNDED
+tags:
+  - setup
+  - sendmax
+  - rc3
+---
+# Watch-only import of the funded testnet4 account vpubs A0/A1/A2.
+# Public keys only. The app never signs or broadcasts.
+- runFlow: ../subflows/home.yaml
+- assertVisible:
+    id: "rvItemCollectionTitle"
+    text: "My Wallet"
+- runFlow:
+    file: ../subflows/import_funded_one.yaml
+    env:
+      COLLECTION: "A0"
+      KEY_LABEL: "A0"
+      KEY: "vpub5YaTSVGDVLHQ22TSAwtMfN2uLuJj3DMwCKYiqS122neRaR4MiAFw2D2VrDfyoTMzjH1YvfM1DrSxhv58DfmWrcM13HUZvrxr85t2Pg8SaUc"
+- runFlow:
+    file: ../subflows/import_funded_one.yaml
+    env:
+      COLLECTION: "A1"
+      KEY_LABEL: "A1"
+      KEY: "vpub5YaTSVGDVLHQ5LJejD54GeGQjB1NPT1RsnXo6LeB4YsGNAkEnnNe267RkSSmfVX7eX7iAXpwrVzbU7M7tMW3rCd6AbL4C15PHYxHph1xNjT"
+- runFlow:
+    file: ../subflows/import_funded_one.yaml
+    env:
+      COLLECTION: "A2"
+      KEY_LABEL: "A2"
+      KEY: "vpub5YaTSVGDVLHQ7UULXiSzeCzWQTBpmD6RbxYJ6y9Xo7B13i9qvGDB3S85FqzuLqZrbGMs7i1f6LWTk6PKjSsHAnEd9BkfXoN7tesw6XmDiWp"
+- takeScreenshot: IMPORT-FUNDED-home

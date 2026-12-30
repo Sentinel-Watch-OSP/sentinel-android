@@ -11,6 +11,7 @@ import org.bitcoinj.core.Address;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Vector;
 
@@ -20,10 +21,23 @@ public class FeeUtil extends com.samourai.wallet.util.FeeUtil {
             "Samourai (bitcoind)",
     };
 
-    private static final int ESTIMATED_INPUT_LEN_P2PKH = 158;       // (148), compressed key (180 uncompressed key)
-    private static final int ESTIMATED_INPUT_LEN_P2SH_P2WPKH = 108; // p2sh, includes segwit discount (ex: 146)
-    private static final int ESTIMATED_INPUT_LEN_P2WPKH = 85;       // bech32, p2wpkh
-    private static final int ESTIMATED_OUTPUT_LEN = 33;
+    /**
+     * #797: the signed virtual sizes of one input, the same terms the
+     * shared extlibj estimator uses (147/91/68; the sweep path has paid
+     * those figures since #722 and RealVsizeEstimateTest proves they
+     * cover the signed size for every input format). The padded terms
+     * this subclass used to carry (158/108/85) made a typical one-in
+     * two-out P2WPKH send pay about 12 percent over the chosen rate.
+     * The fixed overhead below stays 10 vB.
+     */
+    private static final int ESTIMATED_INPUT_LEN_P2PKH = 147;       // compressed key (180 uncompressed key)
+    private static final int ESTIMATED_INPUT_LEN_P2SH_P2WPKH = 91; // p2sh, includes segwit discount
+    private static final int ESTIMATED_INPUT_LEN_P2WPKH = 68;       // bech32, p2wpkh
+    /**
+     * #722: the size counted for an output with no script to read, the
+     * largest standard output (P2WSH, P2TR), so it can never undershoot.
+     */
+    private static final int ESTIMATED_OUTPUT_LEN_UNKNOWN = 43;
 
     private static SuggestedFee suggestedFee = null;
     private static SuggestedFee highFee = null;
@@ -130,68 +144,87 @@ public class FeeUtil extends com.samourai.wallet.util.FeeUtil {
 
     }
 
-    public BigInteger estimatedFee(int inputs, int outputs)   {
-        int size = estimatedSize(inputs, outputs);
-        return calculateFee(size, getSuggestedFee().getDefaultPerKB());
-    }
-
-    public BigInteger estimatedFeeSegwit(int inputsP2PKH, int inputsP2SHP2WPKH, int outputs)   {
-        int size = estimatedSizeSegwit(inputsP2PKH, inputsP2SHP2WPKH, outputs);
-        return calculateFee(size, getSuggestedFee().getDefaultPerKB());
-    }
-
-    public BigInteger estimatedFeeSegwit(int inputsP2PKH, int inputsP2SHP2WPKH, int inputsP2WPKH, int outputs)   {
-        int size = estimatedSizeSegwit(inputsP2PKH, inputsP2SHP2WPKH, inputsP2WPKH, outputs);
-        return calculateFee(size, getSuggestedFee().getDefaultPerKB());
-    }
-
-    public BigInteger estimatedFeeSegwit(
+    /**
+     * #722: the fee for a transaction whose outputs are exactly
+     * [outputScripts] (the payment and, when there is one, the change),
+     * each counted by its own script type.
+     */
+    public BigInteger estimatedFeeForOutputs(
             final int inputsP2PKH,
             final int inputsP2SHP2WPKH,
             final int inputsP2WPKH,
-            final int outputsNonTaproot,
-            final int outputsTaproot)   {
-
-        final int size = estimatedSizeSegwit(
-                inputsP2PKH,
-                inputsP2SHP2WPKH,
-                inputsP2WPKH,
-                outputsNonTaproot,
-                outputsTaproot,
-                0);
-
-        if (SentinelState.Companion.isTestNet()) {
-            return calculateFee(size + 1, getSuggestedFee().getDefaultPerKB());
-        }
+            final Collection<byte[]> outputScripts)   {
+        final int size = estimatedSizeForOutputs(inputsP2PKH, inputsP2SHP2WPKH, inputsP2WPKH, outputScripts);
         return calculateFee(size, getSuggestedFee().getDefaultPerKB());
     }
 
-    public int estimatedSize(int inputs, int outputs)   {
-        return (outputs * ESTIMATED_OUTPUT_LEN) + (inputs * ESTIMATED_INPUT_LEN_P2PKH) + inputs + 8 + 1 + 1;
+    public int estimatedSizeForOutputs(
+            final int inputsP2PKH,
+            final int inputsP2SHP2WPKH,
+            final int inputsP2WPKH,
+            final Collection<byte[]> outputScripts)   {
+        int outputsLen = 0;
+        for (final byte[] script : outputScripts) {
+            outputsLen += estimatedOutputLen(script);
+        }
+        return outputsLen + inputsAndOverhead(inputsP2PKH, inputsP2SHP2WPKH, inputsP2WPKH);
     }
 
-    public int estimatedSizeSegwit(int inputsP2PKH, int inputsP2SHP2WPKH, int outputs)   {
-        return (outputs * ESTIMATED_OUTPUT_LEN) + (inputsP2PKH * ESTIMATED_INPUT_LEN_P2PKH) + (inputsP2SHP2WPKH * ESTIMATED_INPUT_LEN_P2SH_P2WPKH) + inputsP2PKH + inputsP2SHP2WPKH + 8 + 1 + 1;
+    /**
+     * #722: the serialized size of one output with this [script], in vB:
+     * 8 (value) + the script length as a compact size + the script. That is
+     * P2WPKH 31, P2SH 32, P2PKH 34 and the 32-byte witness programs
+     * (P2WSH, P2TR) 43. A null or empty script counts as 43.
+     */
+    public static int estimatedOutputLen(final byte[] script) {
+        if (script == null || script.length == 0) {
+            return ESTIMATED_OUTPUT_LEN_UNKNOWN;
+        }
+        final int length = script.length;
+        final int lengthPrefix = length < 0xfd ? 1 : (length <= 0xffff ? 3 : 5);
+        return 8 + lengthPrefix + length;
     }
 
-    public int estimatedSizeSegwit(int inputsP2PKH, int inputsP2SHP2WPKH, int inputsP2WPKH, int outputs)   {
-        return (outputs * ESTIMATED_OUTPUT_LEN) + (inputsP2PKH * ESTIMATED_INPUT_LEN_P2PKH) + (inputsP2SHP2WPKH * ESTIMATED_INPUT_LEN_P2SH_P2WPKH) + (inputsP2WPKH * ESTIMATED_INPUT_LEN_P2WPKH) + inputsP2PKH + inputsP2SHP2WPKH + inputsP2WPKH + 8 + 1 + 1;
+    /**
+     * #797: the inputs at their signed virtual sizes (the shared
+     * estimator's terms, 147/91/68) plus 10 vB of fixed transaction
+     * overhead (version 4, input count, output count; the segwit
+     * marker and flag are discounted to a half vB each, so the 10.5
+     * rounds up under the weight math and the figure stays 10).
+     */
+    private int inputsAndOverhead(int inputsP2PKH, int inputsP2SHP2WPKH, int inputsP2WPKH)   {
+        return (inputsP2PKH * ESTIMATED_INPUT_LEN_P2PKH) + (inputsP2SHP2WPKH * ESTIMATED_INPUT_LEN_P2SH_P2WPKH) + (inputsP2WPKH * ESTIMATED_INPUT_LEN_P2WPKH) + inputsP2PKH + inputsP2SHP2WPKH + inputsP2WPKH + 8 + 1 + 1;
     }
 
-    public BigInteger estimatedFee(int inputs, int outputs, BigInteger feePerKb)   {
-        int size = estimatedSize(inputs, outputs);
-        return calculateFee(size, feePerKb);
-    }
-
+    /**
+     * The fee for [txSize] vB at [feePerKb] sat per 1000 vB, rounded up so
+     * it is never below size x rate (#722: it used to truncate a double
+     * and could land a sat under). A rate under 1 sat/vB is raised to
+     * the size plus 5%, as before.
+     */
     public BigInteger calculateFee(int txSize, BigInteger feePerKb)   {
-        double fee = ((double)txSize / 1000.0 ) * feePerKb.doubleValue();
-        if(Math.ceil(fee) < (double)txSize)    {
+        final BigInteger size = BigInteger.valueOf(txSize);
+        final BigInteger fee = feePerKb.multiply(size).add(BigInteger.valueOf(999L)).divide(BigInteger.valueOf(1000L));
+        if(fee.compareTo(size) < 0)    {
             Timber.d("adjusted fee:" + BigInteger.valueOf((long)(txSize + (txSize / 20))).longValue());
             return BigInteger.valueOf((long)(txSize + (txSize / 20)));
         }
         else    {
-            return BigInteger.valueOf((long)fee);
+            return fee;
         }
+    }
+
+    /**
+     * #722: a fee in sats that must fit in a signed long. Overflow throws
+     * rather than wrapping to a negative, which BigInteger.longValue() does.
+     * Uses bitLength and longValue instead of longValueExact, which is API 31
+     * and crashes on Android 11 and below (#770).
+     */
+    public static long feeSats(final BigInteger fee) {
+        if (fee.bitLength() >= 64) {
+            throw new ArithmeticException("fee out of long range");
+        }
+        return fee.longValue();
     }
 
     public Triple<Integer,Integer,Integer> getOutpointCount(Vector<MyTransactionOutPoint> outpoints) {

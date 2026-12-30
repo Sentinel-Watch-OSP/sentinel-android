@@ -15,6 +15,7 @@ import com.samourai.sentinel.data.PubKeyCollection
 import com.samourai.sentinel.data.PubKeyModel
 import com.samourai.sentinel.data.db.SentinelCollectionStore
 import com.samourai.sentinel.data.repository.CollectionRepository
+import com.samourai.sentinel.test.LiveActivities
 import com.samourai.sentinel.ui.dojo.DojoUtility
 import com.samourai.sentinel.ui.utils.PrefsUtil
 import com.samourai.sentinel.ui.views.InputBottomSheet
@@ -43,6 +44,8 @@ import org.robolectric.shadows.ShadowLooper
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class CollectionEditFingerprintHintTest {
+
+    private val activities = LiveActivities()
 
     private lateinit var repository: CollectionRepository
     private var savedAdmitted = false
@@ -78,14 +81,18 @@ class CollectionEditFingerprintHintTest {
 
     @After
     fun tearDown() {
-        if (GlobalContext.getOrNull() != null) stopKoin()
-        PubKeyRequests.clear()
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        val access = AccessFactory.getInstance(app)
-        if (savedAdmitted) access.admitSession() else {
-            val field = AccessFactory::class.java.getDeclaredField("sessionAdmitted")
-            field.isAccessible = true
-            field.setBoolean(null, false)
+        try {
+            activities.closeAll()
+        } finally {
+            if (GlobalContext.getOrNull() != null) stopKoin()
+            PubKeyRequests.clear()
+            val app = ApplicationProvider.getApplicationContext<Application>()
+            val access = AccessFactory.getInstance(app)
+            if (savedAdmitted) access.admitSession() else {
+                val field = AccessFactory::class.java.getDeclaredField("sessionAdmitted")
+                field.isAccessible = true
+                field.setBoolean(null, false)
+            }
         }
     }
 
@@ -171,10 +178,10 @@ class CollectionEditFingerprintHintTest {
             isImportFromWallet = isImportFromWallet,
         )
         repository.addNew(collection)
-        val activity = Robolectric.buildActivity(
+        val activity = activities.track(Robolectric.buildActivity(
             CollectionEditActivity::class.java,
             Intent().putExtra("collection", collection.id),
-        ).setup().get()
+        )).setup().get()
         ShadowLooper.idleMainLooper()
         assertFalse(activity.isFinishing)
         return activity

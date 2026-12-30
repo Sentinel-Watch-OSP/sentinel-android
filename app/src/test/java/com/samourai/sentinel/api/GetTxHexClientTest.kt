@@ -21,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
@@ -76,6 +77,21 @@ class GetTxHexClientTest {
         setTor(on = false, proxy = null)
         GlobalContext.getOrNull()?.let { stopKoin() }
         server.shutdown()
+    }
+
+    @Test
+    fun getTxHexRequestsLowercaseHexRoute() {
+        val txid = "ab".repeat(32)
+        server.enqueue(MockResponse().setBody("""{"status":"ok","data":"51"}"""))
+        val response = runBlocking { api.getTxHex(txid) }
+        assertEquals(200, response.code)
+        val recorded = server.takeRequest()
+        // MockWebServer's base URL ends in '/', so the joined path can
+        // start with '//'. Collapse that before comparing the route.
+        val path = recorded.path!!.substringBefore("?").replace(Regex("^/+/"), "/")
+        assertEquals("/tx/$txid/hex", path)
+        assertTrue("path must not use uppercase /HEX: $path", path.endsWith("/hex"))
+        assertFalse("uppercase /HEX would 404 on a case-sensitive Dojo: $path", path.contains("/HEX"))
     }
 
     @Test

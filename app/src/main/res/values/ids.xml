@@ -37,4 +37,10 @@
     <item name="container_advance_options" type="id" />
     <!-- Latest floating snackbar, so a dialog can dismiss it (#460). -->
     <item name="floating_snackbar" type="id" />
+    <!-- #565: owners of Window.hideUntrustedOverlays on a shared Activity window. -->
+    <item name="hide_untrusted_overlay_owners" type="id" />
+    <!-- Pending clear of the used-address card's temporary TalkBack announcement. -->
+    <item name="reuse_announce_clear" type="id" />
+    <item name="reuse_announce_detach_listener" type="id" />
+    <item name="collection_row_drag_background" type="id" />
 </resources>

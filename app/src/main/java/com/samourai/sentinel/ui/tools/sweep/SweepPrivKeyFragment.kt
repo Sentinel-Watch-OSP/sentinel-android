@@ -1,9 +1,11 @@
 package com.samourai.sentinel.ui.tools.sweep
 
+import com.samourai.sentinel.ui.isHostSessionLocked
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.DialogInterface
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -33,6 +35,8 @@ import com.google.android.material.textfield.TextInputLayout
 import com.invertedx.hummingbird.QRScanner
 import com.samourai.sentinel.R
 import com.samourai.sentinel.api.ApiService
+import com.samourai.sentinel.core.DojoChain
+import com.samourai.sentinel.core.DojoChainWhisper
 import com.samourai.sentinel.core.SentinelState
 import com.samourai.sentinel.core.hd.HD_Account
 import com.samourai.sentinel.core.segwit.P2SH_P2WPKH
@@ -41,6 +45,7 @@ import com.samourai.sentinel.data.PubKeyCollection
 import com.samourai.sentinel.data.PubKeyModel
 import com.samourai.sentinel.data.repository.CollectionRepository
 import com.samourai.sentinel.data.repository.ExchangeRateRepository
+import com.samourai.sentinel.data.repository.FeeFreshness
 import com.samourai.sentinel.data.repository.FeeRepository
 import com.samourai.sentinel.data.repository.collapsedNormalPerVb
 import com.samourai.sentinel.data.repository.TransactionsRepository
@@ -53,14 +58,17 @@ import com.samourai.sentinel.send.SuggestedFee
 import com.samourai.sentinel.ui.SentinelActivity
 import com.samourai.sentinel.ui.adapters.CollectionsAdapter
 import com.samourai.sentinel.ui.adapters.PubkeysAdapter
-import com.samourai.sentinel.ui.fragments.AddNewPubKeyBottomSheet
 import com.samourai.sentinel.ui.utils.AndroidUtil
+import com.samourai.sentinel.ui.utils.PermissionResult
+import com.samourai.sentinel.ui.utils.permissionResultOf
+import com.samourai.sentinel.ui.utils.PrefsUtil
 import com.samourai.sentinel.ui.utils.RecyclerViewItemDividerDecorator
 import com.samourai.sentinel.ui.utils.shouldAdmitScan
+import com.samourai.sentinel.ui.utils.ZebraStripedAddress
 import com.samourai.sentinel.ui.views.GenericBottomSheet
+import com.samourai.sentinel.ui.views.refuseObscuredTouches
 import com.samourai.sentinel.ui.views.SuccessfulBottomSheet
 import com.samourai.sentinel.util.ImportLimits
-import com.samourai.sentinel.util.MonetaryUtil
 import com.samourai.sentinel.util.apiScope
 import com.samourai.wallet.SamouraiWalletConst
 import com.samourai.wallet.api.backend.beans.UnspentOutput
@@ -71,7 +79,6 @@ import com.samourai.wallet.segwit.SegwitAddress
 import com.samourai.wallet.send.MyTransactionOutPoint
 import com.samourai.wallet.send.SendFactoryGeneric
 import com.samourai.wallet.send.beans.SweepPreview
-import com.samourai.wallet.util.FeeUtil
 import com.samourai.wallet.util.PrivKeyReader
 import com.samourai.wallet.util.TxUtil
 import com.samourai.wallet.util.XPUB
@@ -86,11 +93,44 @@ import org.koin.java.KoinJavaComponent
 import timber.log.Timber
 import java.math.BigInteger
 import java.text.DecimalFormat
+import java.util.UUID
 import kotlin.math.ceil
 
 
 private const val REQUEST_SCAN_PRIVKEY = "sweep_scan_privkey"
-private const val ARG_PRIVKEY = "sweep_privkey_arg_privkey"
+
+/**
+ * #810: the sweep private key (and its WIF form for the preview) stays in
+ * process memory only, keyed by a non-secret session id that rides in the
+ * fragments' arguments. Fragment arguments land in the activity's saved
+ * instance state, which the system can hold across backgrounding and
+ * process death; the key itself must never be part of that Bundle.
+ * Entries are cleared when the sweep completes, is cancelled, or its
+ * sheet is dismissed. Process death drops the holder naturally.
+ */
+internal object SweepKeyHolder {
+    private val keys = HashMap<String, String>()
+
+    @Synchronized
+    fun put(sessionId: String, key: String) {
+        if (sessionId.isNotEmpty() && key.isNotEmpty()) keys[sessionId] = key
+    }
+
+    @Synchronized
+    fun get(sessionId: String?): String? =
+        sessionId?.takeIf { it.isNotEmpty() }?.let { keys[it] }
+
+    @Synchronized
+    fun clear(sessionId: String?) {
+        sessionId?.takeIf { it.isNotEmpty() }?.let { keys.remove(it) }
+    }
+
+    @Synchronized
+    internal fun size(): Int = keys.size
+
+    @Synchronized
+    internal fun clearAll() = keys.clear()
+}
 
 /**
  * #353: the key-validation wait. Same card as backup import
@@ -111,21 +151,46 @@ class SweepPrivKeyFragment : GenericBottomSheet {
     private val previewBottomSheet = PreviewBottomSheet()
     private var pubKeyString = ""
     var privKeyReader: PrivKeyReader? = null
+    private var utxoLookup: Job? = null
     private var _binding: FragmentBottomsheetViewPagerBinding? = null
     private val binding get() = _binding!!
+    /** Set when the sheet dismisses itself to hand the flow over to the preview. */
+    private var handedOffToPreview = false
 
-    /** #216: restore uses the no-arg constructor. The key rides in arguments. */
+    /** #216: restore uses the no-arg constructor. The session id rides in arguments. */
     constructor() : super() {
         keyEntryFragment = SweepKeyEntryFragment()
     }
 
     constructor(privKey: String, secure: Boolean = false) : super(secure) {
-        arguments = (arguments ?: Bundle()).apply { putString(ARG_PRIVKEY, privKey) }
-        keyEntryFragment = SweepKeyEntryFragment(privKey)
+        val session = UUID.randomUUID().toString()
+        arguments = (arguments ?: Bundle()).apply { putString(ARG_SESSION, session) }
+        SweepKeyHolder.put(session, privKey)
+        keyEntryFragment = SweepKeyEntryFragment()
     }
 
+    private val sessionId: String
+        get() = arguments?.getString(ARG_SESSION).orEmpty()
+
     private val privKey: String
-        get() = arguments?.getString(ARG_PRIVKEY).orEmpty()
+        get() = SweepKeyHolder.get(sessionId).orEmpty()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (sessionId.isEmpty()) {
+            val session = UUID.randomUUID().toString()
+            arguments = (arguments ?: Bundle()).apply { putString(ARG_SESSION, session) }
+        }
+    }
+
+    override fun onDismiss(dialog: DialogInterface) {
+        super.onDismiss(dialog)
+        // Handing over to the preview keeps the session; config changes
+        // keep it too. Anything else is a cancel/finish of the flow.
+        if (handedOffToPreview) return
+        if (activity?.isChangingConfigurations == true) return
+        SweepKeyHolder.clear(sessionId)
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -146,6 +211,7 @@ class SweepPrivKeyFragment : GenericBottomSheet {
         }
 
         previewBottomSheet.setOnChangePubkeyButton {
+            previewBottomSheet.handBackToSweep()
             previewBottomSheet.dismiss()
             binding.pager.setCurrentItem(2, true)
         }
@@ -156,6 +222,7 @@ class SweepPrivKeyFragment : GenericBottomSheet {
             if (!it.isImportFromWallet)
                 binding.pager.setCurrentItem(2, true)
             else {
+                handedOffToPreview = true
                 this.dismiss()
                 previewBottomSheet.setSelectedPubkey(it.pubs.get(0))
                 previewBottomSheet.show(requireActivity().supportFragmentManager, previewBottomSheet.tag)
@@ -163,6 +230,7 @@ class SweepPrivKeyFragment : GenericBottomSheet {
         }
 
         livePubkey().setOnSelectListener {
+            handedOffToPreview = true
             this.dismiss()
             previewBottomSheet.setSelectedPubkey(it!!)
             previewBottomSheet.show(requireActivity().supportFragmentManager, previewBottomSheet.tag)
@@ -175,15 +243,28 @@ class SweepPrivKeyFragment : GenericBottomSheet {
 
 
     private fun validate(payload: String) {
+        // A second Next while the first lookup is still running replaces
+        // it, so a stale key can't land in the preview.
+        utxoLookup?.cancel()
+        utxoLookup = null
         setSweepValidationLoading(view, true)
         when {
             PrivKeyReader(payload.trim(), SentinelState.getNetworkParam()).format != null -> {
-                privKeyReader = PrivKeyReader(payload.trim(), SentinelState.getNetworkParam())
-                apiScope.launch {
+                val reader = PrivKeyReader(payload.trim(), SentinelState.getNetworkParam())
+                privKeyReader = reader
+                SweepKeyHolder.put(sessionId, payload.trim())
+                utxoLookup = apiScope.launch {
                     try {
-                        withContext(Dispatchers.Default) {
-                            findUTXOs()
-                            previewBottomSheet.setPrivKeyReader(privKeyReader!!)
+                        findUTXOs(reader)
+                    } catch (e: ApiService.DojoReplyTooLarge) {
+                        // #575: an oversize /wallet reply left the spinner
+                        // running with no message.
+                        Timber.e(e, "Sweep UTXO lookup aborted: reply too large")
+                        if (isAdded && activity != null) {
+                            requireActivity().runOnUiThread {
+                                setSweepValidationLoading(view, false)
+                                Toast.makeText(context, "Dojo reply too large", Toast.LENGTH_LONG).show()
+                            }
                         }
                     } catch (e: ApiService.ApiNotConfigured) {
                         // #125: fetchAddressForSweep (:175) -> getWallet -> buildClient
@@ -209,37 +290,81 @@ class SweepPrivKeyFragment : GenericBottomSheet {
         }
     }
 
-    private suspend fun findUTXOs(timelockDerivationIndex: Int = -1) {
+    /**
+     * Checks every address format before the collection picker is shown.
+     * The picker used to appear on the first format with UTXOs while the
+     * rest were still being checked over Tor, before the preview had the
+     * key, so an early pick of a wallet collection closed the preview
+     * without a word. The key-entry page keeps its loading card until the
+     * loop is done, and the preview gets its full state on Main before
+     * the pager moves.
+     */
+    private suspend fun findUTXOs(reader: PrivKeyReader, timelockDerivationIndex: Int = -1) {
         val apiService: ApiService by KoinJavaComponent.inject(ApiService::class.java)
-        var foundUTXO = false
+        var found: Pair<BipFormat, MutableList<UnspentOutput>>? = null
         withContext(Dispatchers.IO) {
             val bipFormats: Collection<BipFormat> = getBipFormats(timelockDerivationIndex)
             bipFormats.forEach {
-                val address = it.getToAddress(privKeyReader!!.key, privKeyReader!!.params)
+                val address = it.getToAddress(reader.key, reader.params)
                 // No runBlocking: this is already inside withContext(Dispatchers.IO)
                 // within a suspend function, so it can simply await. runBlocking here
                 // pinned the thread and could deadlock.
                 val items = apiService.fetchAddressForSweep(address)
                 if (items.isNotEmpty()) {
-                    previewBottomSheet.setUTXOList(items)
-                    previewBottomSheet.setBipFormat(it)
-                    binding.pager.setCurrentItem(1, true)
-                    foundUTXO = true
+                    // Same as before: the last format with UTXOs is the one swept.
+                    found = it to items
                 }
-            }
-            if (!foundUTXO) {
-                if (isAdded && activity != null) {
-                    requireActivity().runOnUiThread {
-                        Toast.makeText(
-                            context,
-                            "This private key doesn't have any UTXOs",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-                dismiss()
             }
         }
+        withContext(Dispatchers.Main) {
+            if (!isAdded || activity == null) return@withContext
+            val result = found
+            if (result == null) {
+                // #351: an empty answer is indistinguishable from a
+                // wrong-chain one - testnet generations share the tb
+                // address formats, so a testnet4/5-mounted Dojo
+                // legitimately answers empty for testnet3 keys (#348:
+                // funded testnet4 key, testnet3-indexed Dojo, silent
+                // "no UTXOs"). Name that risk when the paired Dojo is
+                // mounted on another generation. getAPIUrl() can throw
+                // ApiNotConfigured - runCatching keeps this an answer,
+                // never a crash.
+                val dojoChain = runCatching { apiService.getAPIUrl() }
+                    .getOrNull()?.let { DojoChainWhisper.fromUrl(it) }
+                val emptyMessage = if (SentinelState.isTestNet() &&
+                    dojoChain != null && dojoChain != DojoChain.TESTNET_3
+                ) {
+                    getString(
+                        R.string.sweep_no_utxos_wrong_chain,
+                        chainLabel(dojoChain)
+                    )
+                } else {
+                    getString(R.string.sweep_no_utxos)
+                }
+                // LENGTH_LONG (was SHORT): the chain caveat is long
+                // enough that SHORT cut it off mid-read.
+                Toast.makeText(context, emptyMessage, Toast.LENGTH_LONG)
+                    .show()
+                dismiss()
+                return@withContext
+            }
+            previewBottomSheet.setUTXOList(result.second)
+            previewBottomSheet.setBipFormat(result.first)
+            previewBottomSheet.setPrivKeyReader(reader, sessionId)
+            setSweepValidationLoading(view, false)
+            binding.pager.setCurrentItem(1, true)
+        }
+    }
+
+    /**
+     * #351: lowercase chain names for the sweep caveat, matching the
+     * pre-pair dialog's chainName - "testnet4" reads as the chain
+     * everyone knows, not a capitalized enum name.
+     */
+    private fun chainLabel(chain: DojoChain): String = when (chain) {
+        DojoChain.TESTNET_3 -> "testnet3"
+        DojoChain.TESTNET_4 -> "testnet4"
+        DojoChain.TESTNET_5 -> "testnet5"
     }
 
     private fun getBipFormats(timelockDerivationIndex: Int = -1) : List<BipFormat> {
@@ -290,16 +415,14 @@ class SweepPrivKeyFragment : GenericBottomSheet {
 
 
 /** #280: the sweep private-key page. Not the pubkey scanner, which keeps this name in ui.fragments. */
-class SweepKeyEntryFragment : Fragment {
+class SweepKeyEntryFragment : Fragment() {
 
-    constructor() : super()
-
-    constructor(privKey: String) : super() {
-        arguments = Bundle().apply { putString(ARG_PRIVKEY, privKey) }
-    }
+    private val sessionId: String?
+        get() = arguments?.getString(ARG_SESSION)
+            ?: parentFragment?.arguments?.getString(ARG_SESSION)
 
     private val privKey: String
-        get() = arguments?.getString(ARG_PRIVKEY).orEmpty()
+        get() = SweepKeyHolder.get(sessionId).orEmpty()
 
     private lateinit var pasteBtn: Button
     private lateinit var scanBtn: Button
@@ -378,8 +501,7 @@ class SweepKeyEntryFragment : Fragment {
             if (!AndroidUtil.isPermissionGranted(Manifest.permission.CAMERA, appContext))
                 askCameraPermission()
             else {
-                ScanPrivKeyFragment.newInstance(REQUEST_SCAN_PRIVKEY)
-                    .show(parentFragmentManager, ScanPrivKeyFragment.TAG)
+                showPrivKeyScanner()
             }
         }
 
@@ -413,12 +535,11 @@ class SweepKeyEntryFragment : Fragment {
     }
 
     fun askCameraPermission() {
-        MaterialAlertDialogBuilder(appContext)
+        MaterialAlertDialogBuilder(requireContext())
             .setTitle(resources.getString(R.string.permission_alert_dialog_title_camera))
             .setMessage(resources.getString(R.string.permission_dialog_message_camera))
             .setNegativeButton(resources.getString(R.string.no)) { _, _ ->
-                val bottomSheetFragment = AddNewPubKeyBottomSheet()
-                bottomSheetFragment.show(requireFragmentManager(), bottomSheetFragment.tag)
+                Toast.makeText(context, getString(R.string.camera_permission_denied), Toast.LENGTH_LONG).show()
             }
             .setPositiveButton(resources.getString(R.string.yes)) { _, _ ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -428,6 +549,35 @@ class SweepKeyEntryFragment : Fragment {
                 }
             }
             .show()
+    }
+
+    /**
+     * #446: a grant used to be a dead end, and the rationale's NO
+     * opened the add-pubkey sheet in the middle of a sweep. Stay on
+     * this screen unless the camera is granted, then open the same
+     * scanner the already-granted Scan button uses.
+     */
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        // NOTE: grantResults can be EMPTY when the dialog is cancelled - never index it directly.
+        if (requestCode != SentinelActivity.CAMERA_PERMISSION) return
+        when (permissionResultOf(grantResults)) {
+            PermissionResult.GRANTED -> showPrivKeyScanner()
+            PermissionResult.DENIED ->
+                Toast.makeText(context, getString(R.string.camera_permission_denied), Toast.LENGTH_LONG).show()
+            PermissionResult.CANCELLED -> Unit
+        }
+    }
+
+    private fun showPrivKeyScanner() {
+        if (!isAdded) return
+        if (parentFragmentManager.findFragmentByTag(ScanPrivKeyFragment.TAG) != null) return
+        ScanPrivKeyFragment.newInstance(REQUEST_SCAN_PRIVKEY)
+            .show(parentFragmentManager, ScanPrivKeyFragment.TAG)
     }
 
 }
@@ -629,8 +779,18 @@ class PreviewBottomSheet : GenericBottomSheet() {
         get() = bipFormatFromId(arguments?.getString(ARG_BIP))
             ?: throw IllegalStateException("bipFormat")
 
+    /**
+     * Resolved from the holder once and kept for this fragment's lifetime,
+     * so clearing the holder on dismiss cannot race an in-flight
+     * broadcastTx() reading it from a background thread.
+     */
+    private var cachedPrivKeyReader: PrivKeyReader? = null
+
     private val privKeyReader: PrivKeyReader
-        get() = PrivKeyReader(arguments?.getString(ARG_WIF).orEmpty(), SentinelState.getNetworkParam())
+        get() = cachedPrivKeyReader ?: PrivKeyReader(
+            SweepKeyHolder.get(arguments?.getString(ARG_SESSION)).orEmpty(),
+            SentinelState.getNetworkParam()
+        ).also { cachedPrivKeyReader = it }
     private var feeRange: Float? = null
 
     private var feeLow: Long = 0L
@@ -638,6 +798,14 @@ class PreviewBottomSheet : GenericBottomSheet() {
     private var feeHigh: Long = 0L
 
     private var selectedFee: Long = 1000L
+
+    // #784: the user moved the slider or turned Custom on; a refreshed
+    // estimate then leaves their rate alone.
+    private var userChoseFeeRate = false
+    // #784: the freshness of the tiers this preview's slider is built on.
+    private var appliedTiersFreshness: FeeFreshness = FeeFreshness.Defaults
+    // #784: the repository tiers (per-kB, before normalisation) the slider was built on.
+    private var appliedRepositoryTiers: Triple<Long, Long, Long>? = null
 
     // #77: the typed fee rate (and freshness note) on the fee selector.
     private var customFeeControl: CustomFeeControl? = null
@@ -653,6 +821,7 @@ class PreviewBottomSheet : GenericBottomSheet() {
     )
     private var netWorkJobs: ArrayList<Job?> = arrayListOf()
     val feeRepository: FeeRepository by KoinJavaComponent.inject(FeeRepository::class.java)
+    private val prefsUtil: PrefsUtil by KoinJavaComponent.inject(PrefsUtil::class.java)
     val apiService: ApiService by KoinJavaComponent.inject(ApiService::class.java)
 
 
@@ -667,6 +836,7 @@ class PreviewBottomSheet : GenericBottomSheet() {
         binding.sweepPreviewCircularProgress.visibility = View.GONE
         binding.feeSelector.totalMinerFeeGroup.visibility = View.INVISIBLE
 
+        handedBackToSweep = false
         if (!hasPreviewState()) {
             dismiss()
             return view
@@ -685,6 +855,7 @@ class PreviewBottomSheet : GenericBottomSheet() {
             binding.changePubkey.visibility = View.GONE
         }
 
+        binding.sweepBtn.refuseObscuredTouches()
         binding.sweepBtn.setOnClickListener {
             apiScope.launch {
                 // #477 (leg 4): verify every claimed utxo against the chain
@@ -722,9 +893,11 @@ class PreviewBottomSheet : GenericBottomSheet() {
                     // Both extend Throwable, so the Exception wall below is blind and
                     // apiScope has no CEH (Scopes.kt:12): process death. Degrade by
                     // leaving response null, so the existing :571 branch fires.
-                    Timber.e(e, "Sweep broadcast aborted: no API endpoint configured")
+                    // #777: debug priority so a release build does not
+                    // write the throwable to the crash dump.
+                    Timber.d(e, "Sweep broadcast aborted: no API endpoint configured")
                 } catch (e: ApiService.InvalidResponse) {
-                    Timber.e(e, "Sweep broadcast got an invalid response")
+                    Timber.d(e, "Sweep broadcast got an invalid response")
                 } catch (e: Exception) {
                     Timber.d(e, "Error broadcasting tx")
                 }
@@ -814,6 +987,24 @@ class PreviewBottomSheet : GenericBottomSheet() {
         this.onChangePubkeyButton = callback
     }
 
+    /** Set when the sheet dismisses itself to return to the pubkey picker. */
+    private var handedBackToSweep = false
+
+    fun handBackToSweep() {
+        handedBackToSweep = true
+    }
+
+    override fun onDismiss(dialog: DialogInterface) {
+        super.onDismiss(dialog)
+        if (activity?.isChangingConfigurations == true) return
+        if (handedBackToSweep &&
+            activity?.supportFragmentManager?.fragments?.any { it is SweepPrivKeyFragment } == true
+        ) {
+            return
+        }
+        SweepKeyHolder.clear(arguments?.getString(ARG_SESSION))
+    }
+
     fun broadcastTx(): String? {
         val feeRepository: FeeRepository by KoinJavaComponent.inject(FeeRepository::class.java)
         var hexTx: String? = null
@@ -833,7 +1024,7 @@ class PreviewBottomSheet : GenericBottomSheet() {
             val totalValue = UnspentOutput.sumValue(utxoList)
             val address: String? = bipFormat.getToAddress(privKeyReader.key, privKeyReader.params)
             var feePerKb = MathUtils.lerp(feeLow.toFloat(), feeHigh.toFloat(), feeRange ?: 0f).coerceAtLeast(1f)
-            var fee: Long = computeFee(bipFormat, utxoList, selectedFee.div(1000.0).toLong())
+            var fee: Long = computeFee(bipFormat, utxoList, SweepFee.feePerVb(selectedFee))
             var amount = totalValue - fee
             //Check if the amount too low for a tx or miner fee is high
             // #77: never for a typed rate - the field already refused one
@@ -844,7 +1035,7 @@ class PreviewBottomSheet : GenericBottomSheet() {
                 //check if the tx is possible with 1sat/b rate
                 feeRange = 0.1f
                 feePerKb = MathUtils.lerp(feeLow.toFloat(), feeHigh.toFloat(), 0.0f).coerceAtLeast(1f)
-                fee = computeFee(bipFormat, utxoList, feePerKb.div(1000.0).toLong())
+                fee = computeFee(bipFormat, utxoList, SweepFee.feePerVb(feePerKb.toLong()))
                 amount = totalValue - fee
             }
             val sweepPreview = SweepPreview(amount, address, bipFormat, fee, utxoList, privKeyReader.key, privKeyReader.params)
@@ -928,9 +1119,12 @@ class PreviewBottomSheet : GenericBottomSheet() {
         if (_binding != null && hasPreviewState()) preparePreview()
     }
 
-    fun setPrivKeyReader(privKeyReader: PrivKeyReader) {
+    fun setPrivKeyReader(privKeyReader: PrivKeyReader, sessionId: String) {
         val key = privKeyReader.key ?: return
-        editArgs { putString(ARG_WIF, key.getPrivateKeyAsWiF(privKeyReader.params)) }
+        cachedPrivKeyReader = privKeyReader
+        editArgs { putString(ARG_SESSION, sessionId) }
+        SweepKeyHolder.put(sessionId, key.getPrivateKeyAsWiF(privKeyReader.params))
+        refreshUncompressedKey()
     }
 
     fun setUTXOList(utxoList: MutableList<UnspentOutput>) {
@@ -942,14 +1136,25 @@ class PreviewBottomSheet : GenericBottomSheet() {
     }
 
     private fun preparePreview() {
+        refreshUncompressedKey()
         val pub = selectedPubKey ?: return
         val collection = selectedCollection ?: return
         val utxos = utxoList
         if (utxos.isEmpty()) return
-        binding.receiveAddress.text = getAddress(pub)
+        // #713 leg-7: both raw addresses on the sweep preview stripe -
+        // the swept-from and the swept-to are the two strings a
+        // paper-key owner verifies by eye. The key-entry field stays
+        // plain: that is transient input validated by PrivKeyReader,
+        // never a compare-by-eye rendering. The collection/pubkey line
+        // stays plain too (labels, not an address).
+        binding.receiveAddress.text = ZebraStripedAddress.stripe(
+            requireContext(), getAddress(pub)
+        )
         binding.collectionAndPubkey.text = "${collection.collectionLabel}, ${pub.label}"
-        binding.fromAddress.text = utxos[0].addr
-        binding.amount.text = "${MonetaryUtil.getInstance().getBTCDecimalFormat(UnspentOutput.sumValue(utxos))} BTC"
+        binding.fromAddress.text = ZebraStripedAddress.stripe(
+            requireContext(), utxos[0].addr
+        )
+        binding.amount.text = SweepPreviewAmounts.balanceText(UnspentOutput.sumValue(utxos), streetMode())
     }
 
     private fun setUpFee() {
@@ -980,6 +1185,178 @@ class PreviewBottomSheet : GenericBottomSheet() {
             binding.feeSelector.selectedFeeRate.text = formatted
             formatted
         }
+        normalizeFeeTiers()
+        appliedRepositoryTiers = repositoryTiersPerKb()
+        appliedTiersFreshness = feeRepository.freshness()
+        binding.feeSelector.selectedFeeRateLayman.text = getString(R.string.normal)
+        feeRepository.sanitizeFee()
+        binding.feeSelector.selectedFeeRate.text = ("$feeMed sat/vB")
+        // #348: ingestion rejects non-monotonic tiers, and this clamp is
+        // the backstop: the payload {2:1,6:21,24:588077} produced a value
+        // of 200001 above valueTo 10000 and killed the process at first
+        // layout. No payload shape may crash the fee selector.
+        binding.feeSelector.feeSlider.value =
+            (feeMedSliderValue - multiplier + 1).toFloat().coerceIn(1F, sliderCeiling)
+        setFeeLabels()
+        selectedFee =
+            (((binding.feeSelector.feeSlider.value + multiplier) / multiplier)*1000).toLong()
+        var nbBlocks = 6
+        binding.feeSelector.feeSlider.addOnChangeListener { slider, sliderVal, fromUser ->
+            // #784: a slider the user moved is their own rate.
+            if (fromUser) {
+                userChoseFeeRate = true
+                // The rate is the user's now: the "updated" cue no longer applies.
+                customFeeControl?.showUpdatedCue(false)
+            }
+            // #77: a typed rate owns the fee while Custom is on.
+            if (customFeeControl?.active == true) return@addOnChangeListener
+            val value = (sliderVal + multiplier) / multiplier
+            var pct = 0F
+            if (value <= feeLow) {
+                pct = feeLow / value
+                nbBlocks = ceil(pct * 24.0).toInt()
+            } else if (value >= feeHigh.toFloat()) {
+                pct = feeHigh / value
+                nbBlocks = ceil(pct * 2.0).toInt()
+                if (nbBlocks < 1) {
+                    nbBlocks = 1
+                }
+            } else {
+                pct = feeMed / value
+                nbBlocks = ceil(pct * 6.0).toInt()
+            }
+
+            //binding.feeSelector.estBlockTime.text = "$nbBlocks blocks"
+            if (nbBlocks > 50) {
+                binding.feeSelector.estBlockTime.text = "50+ blocks"
+            }
+            setFeeLabels()
+            selectedFee = (value * 1000).toLong()
+            showCost(computeFee(bipFormat, utxoList, SweepFee.feePerVb(selectedFee)))
+            feeRange = sliderVal
+            view?.findViewById<ConstraintLayout>(R.id.sweepPreviewCircularProgress)?.visibility = View.GONE
+        }
+        binding.feeSelector.estBlockTime.text = "$nbBlocks blocks"
+        showCost(computeFee(bipFormat, utxoList, SweepFee.feePerVb(selectedFee)))
+        setUpCustomFee(multiplier)
+    }
+
+    /**
+     * #77: the typed fee rate and freshness note, shared with Send
+     * (CustomFeeControl). Sweep's fee math takes whole sat/vB, so the field
+     * does too. A rate whose fee would leave nothing (or only dust) to
+     * sweep is refused on the field rather than swept at another rate.
+     */
+    private fun setUpCustomFee(multiplier: Int) {
+        val sliderRate = { (binding.feeSelector.feeSlider.value + multiplier) / multiplier }
+        customFeeControl = CustomFeeControl(
+            feeSelector = binding.feeSelector,
+            wholeOnly = true,
+            tiers = { Triple(feeLow, feeMed, feeHigh) },
+            sliderRate = sliderRate,
+            onRate = { perKb ->
+                selectedFee = perKb.toLong()
+                val fee = computeFee(bipFormat, utxoList, SweepFee.feePerVb(selectedFee))
+                showCost(fee)
+                val left = UnspentOutput.sumValue(utxoList) - fee
+                if (left <= SamouraiWalletConst.bDust.toLong()) {
+                    binding.feeSelector.customFeeLayout.error =
+                        getString(R.string.fee_custom_exceeds_sweep)
+                    setSweepEnabled(false)
+                } else {
+                    setSweepEnabled(true)
+                }
+            },
+            onUnusable = {
+                binding.totalMinerFee.text = "-"
+                setSweepEnabled(false)
+            },
+            onBackToSlider = {
+                setFeeLabels()
+                selectedFee = (sliderRate() * 1000).toLong()
+                showCost(computeFee(bipFormat, utxoList, SweepFee.feePerVb(selectedFee)))
+                setSweepEnabled(true)
+            },
+            onActiveChanged = { active ->
+                if (active) {
+                    userChoseFeeRate = true
+                    customFeeControl?.showUpdatedCue(false)
+                }
+            },
+        ).also {
+            it.attach()
+            it.showFreshness(appliedTiersFreshness)
+        }
+        // #784: same as Send: a stale, unknown-age or defaults-only cache
+        // is refreshed when a Dojo is configured. Sweep's slider cost
+        // readout is not blocked while the fetch runs.
+        feeRepository.refreshIfStale()
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        if (_binding == null || !hasPreviewState()) return
+        feeRepository.getFees().observe(viewLifecycleOwner) {
+            onFeeEstimatesChanged()
+        }
+    }
+
+    /**
+     * #784: same rule as Send. New tiers are applied to the slider and the
+     * Normal tier re-applied unless the user moved the slider or picked
+     * Custom; then their rate stays and the note keeps describing the
+     * tiers this preview is using.
+     */
+    private fun onFeeEstimatesChanged() {
+        if (_binding == null) return
+        if (repositoryTiersPerKb() == appliedRepositoryTiers) {
+            appliedTiersFreshness = feeRepository.freshness()
+        } else if (!userChoseFeeRate) {
+            applyRefreshedTiers()
+        }
+        customFeeControl?.showFreshness(appliedTiersFreshness)
+    }
+
+    private fun repositoryTiersPerKb(): Triple<Long, Long, Long> = Triple(
+        feeRepository.getLowFee().defaultPerKB.toLong(),
+        feeRepository.getNormalFee().defaultPerKB.toLong(),
+        feeRepository.getHighFee().defaultPerKB.toLong(),
+    )
+
+    /** Re-reads the repository tiers and re-applies the Normal tier. */
+    private fun applyRefreshedTiers() {
+        val multiplier = 10000
+        val slider = binding.feeSelector.feeSlider
+        feeLow = feeRepository.getLowFee().defaultPerKB.toLong() / 1000L
+        feeMed = feeRepository.getNormalFee().defaultPerKB.toLong() / 1000L
+        feeHigh = feeRepository.getHighFee().defaultPerKB.toLong() / 1000L
+        val high = feeHigh / 2 + feeHigh
+        val feeHighSliderValue = (high * multiplier)
+        val valueTo = (feeHighSliderValue - multiplier).toFloat()
+        val sliderCeiling =
+            (if (valueTo <= 0) feeHighSliderValue.toFloat() else valueTo).coerceAtLeast(2F)
+        normalizeFeeTiers()
+        appliedRepositoryTiers = repositoryTiersPerKb()
+        appliedTiersFreshness = feeRepository.freshness()
+        if (slider.value > sliderCeiling) slider.value = sliderCeiling
+        if (slider.valueTo != sliderCeiling) slider.valueTo = sliderCeiling
+        val feeMedSliderValue = (feeMed * multiplier)
+        binding.feeSelector.selectedFeeRateLayman.text = getString(R.string.normal)
+        feeRepository.sanitizeFee()
+        binding.feeSelector.selectedFeeRate.text = ("$feeMed sat/vB")
+        slider.value = (feeMedSliderValue - multiplier + 1).toFloat().coerceIn(1F, sliderCeiling)
+        setFeeLabels()
+        val rate = (slider.value + multiplier) / multiplier
+        selectedFee = (rate * 1000).toLong()
+        showCost(computeFee(bipFormat, utxoList, SweepFee.feePerVb(selectedFee)))
+        // #784 L2: this preview is the confirm screen. Once it has been laid
+        // out, the user may be about to tap Sweep on the old cost, so say
+        // that the estimate moved. Before the first layout nothing was
+        // shown yet, so no cue. The cue names no amount (Street Mode).
+        customFeeControl?.showUpdatedCue(slider.isLaidOut)
+    }
+
+    private fun normalizeFeeTiers() {
         if (feeLow == feeMed && feeMed == feeHigh) {
             feeLow = (feeMed.toDouble() * 0.85).toLong()
             feeHigh = (feeMed.toDouble() * 1.15).toLong()
@@ -1015,97 +1392,16 @@ class PreviewBottomSheet : GenericBottomSheet() {
             hiSf.defaultPerKB = BigInteger.valueOf(feeHigh * 1000L)
             feeRepository.setHighFee(hiSf)
         }
-        binding.feeSelector.selectedFeeRateLayman.text = getString(R.string.normal)
-        feeRepository.sanitizeFee()
-        binding.feeSelector.selectedFeeRate.text = ("$feeMed sat/vB")
-        // #348: ingestion rejects non-monotonic tiers, and this clamp is
-        // the backstop: the payload {2:1,6:21,24:588077} produced a value
-        // of 200001 above valueTo 10000 and killed the process at first
-        // layout. No payload shape may crash the fee selector.
-        binding.feeSelector.feeSlider.value =
-            (feeMedSliderValue - multiplier + 1).toFloat().coerceIn(1F, sliderCeiling)
-        setFeeLabels()
-        selectedFee =
-            (((binding.feeSelector.feeSlider.value + multiplier) / multiplier)*1000).toLong()
-        var nbBlocks = 6
-        binding.feeSelector.feeSlider.addOnChangeListener { slider, sliderVal, fromUser ->
-            // #77: a typed rate owns the fee while Custom is on.
-            if (customFeeControl?.active == true) return@addOnChangeListener
-            val value = (sliderVal + multiplier) / multiplier
-            var pct = 0F
-            if (value <= feeLow) {
-                pct = feeLow / value
-                nbBlocks = ceil(pct * 24.0).toInt()
-            } else if (value >= feeHigh.toFloat()) {
-                pct = feeHigh / value
-                nbBlocks = ceil(pct * 2.0).toInt()
-                if (nbBlocks < 1) {
-                    nbBlocks = 1
-                }
-            } else {
-                pct = feeMed / value
-                nbBlocks = ceil(pct * 6.0).toInt()
-            }
-
-            //binding.feeSelector.estBlockTime.text = "$nbBlocks blocks"
-            if (nbBlocks > 50) {
-                binding.feeSelector.estBlockTime.text = "50+ blocks"
-            }
-            setFeeLabels()
-            selectedFee = (value * 1000).toLong()
-            binding.totalMinerFee.text =
-                "${computeFee(bipFormat, utxoList, selectedFee.div(1000.0).toLong())} sats"
-            feeRange = sliderVal
-            view?.findViewById<ConstraintLayout>(R.id.sweepPreviewCircularProgress)?.visibility = View.GONE
-        }
-        binding.feeSelector.estBlockTime.text = "$nbBlocks blocks"
-        binding.totalMinerFee.text =
-            "${computeFee(bipFormat, utxoList, selectedFee.div(1000.0).toLong())} sats"
-        setUpCustomFee(multiplier)
     }
 
-    /**
-     * #77: the typed fee rate and freshness note, shared with Send
-     * (CustomFeeControl). Sweep's fee math takes whole sat/vB, so the field
-     * does too. A rate whose fee would leave nothing (or only dust) to
-     * sweep is refused on the field rather than swept at another rate.
-     */
-    private fun setUpCustomFee(multiplier: Int) {
-        val sliderRate = { (binding.feeSelector.feeSlider.value + multiplier) / multiplier }
-        customFeeControl = CustomFeeControl(
-            feeSelector = binding.feeSelector,
-            wholeOnly = true,
-            tiers = { Triple(feeLow, feeMed, feeHigh) },
-            sliderRate = sliderRate,
-            onRate = { perKb ->
-                selectedFee = perKb.toLong()
-                val fee = computeFee(bipFormat, utxoList, selectedFee.div(1000.0).toLong())
-                binding.totalMinerFee.text = "$fee sats"
-                val left = UnspentOutput.sumValue(utxoList) - fee
-                if (left <= SamouraiWalletConst.bDust.toLong()) {
-                    binding.feeSelector.customFeeLayout.error =
-                        getString(R.string.fee_custom_exceeds_sweep)
-                    setSweepEnabled(false)
-                } else {
-                    setSweepEnabled(true)
-                }
-            },
-            onUnusable = {
-                binding.totalMinerFee.text = "-"
-                setSweepEnabled(false)
-            },
-            onBackToSlider = {
-                setFeeLabels()
-                selectedFee = (sliderRate() * 1000).toLong()
-                binding.totalMinerFee.text =
-                    "${computeFee(bipFormat, utxoList, selectedFee.div(1000.0).toLong())} sats"
-                setSweepEnabled(true)
-            },
-        ).also {
-            it.attach()
-            it.showFreshness(feeRepository.freshness())
-        }
+    /** #643 / #741: every cost readout goes through here. Street mode leaves the fee visible unless the display preference is masked. */
+    private fun showCost(feeSats: Long) {
+        binding.totalMinerFee.text = SweepPreviewAmounts.costText(
+            feeSats, streetMode(), prefsUtil.balanceDisplayMode
+        )
     }
+
+    private fun streetMode(): Boolean = prefsUtil.streetMode == true
 
     private fun setSweepEnabled(enabled: Boolean) {
         binding.sweepBtn.isEnabled = enabled
@@ -1130,21 +1426,38 @@ class PreviewBottomSheet : GenericBottomSheet() {
         }
     }
 
-    private fun computeFee(bipFormat: BipFormat, unspentOutputs: Collection<UnspentOutput?>, feePerB: Long): Long {
-        var inputsP2PKH = 0
-        var inputsP2WPKH = 0
-        var inputsP2SH_P2WPKH = 0
-        if (bipFormat === BIP_FORMAT.SEGWIT_COMPAT) {
-            inputsP2SH_P2WPKH = unspentOutputs.size
-        } else if (bipFormat === BIP_FORMAT.SEGWIT_NATIVE) {
-            inputsP2WPKH = unspentOutputs.size
-        } else if (bipFormat === BIP_FORMAT.TAPROOT) {
-            inputsP2WPKH = unspentOutputs.size
-        } else {
-            inputsP2PKH = unspentOutputs.size
-        }
+    /**
+     * #722: whether the swept key is uncompressed, resolved once when the
+     * sheet is set up so the slider does not decode the WIF on every tick.
+     * An unknown or unreadable key is treated as uncompressed (the larger
+     * estimate), never as a crash.
+     */
+    private var uncompressedKey: Boolean = true
 
-        return FeeUtil.getInstance().estimatedFeeSegwit(inputsP2PKH, inputsP2SH_P2WPKH, inputsP2WPKH, 1, 0, feePerB)
+    private fun refreshUncompressedKey() {
+        uncompressedKey = privKeyReader.key?.isCompressed != true
+    }
+
+    private fun computeFee(bipFormat: BipFormat, unspentOutputs: Collection<UnspentOutput?>, feePerB: Long): Long =
+        SweepFee.fee(
+            bipFormat, unspentOutputs.size, sweepDestinationScript(), feePerB,
+            uncompressedKey = uncompressedKey,
+        )
+
+    /**
+     * #722: the script the sweep pays, so the fee counts that output by its
+     * type. Read once per chosen collection address; null until one is chosen.
+     */
+    private var destinationScriptCache: Pair<PubKeyModel, ByteArray?>? = null
+
+    private fun sweepDestinationScript(): ByteArray? {
+        val pub = selectedPubKey ?: return null
+        destinationScriptCache?.let { (cachedFor, script) ->
+            if (cachedFor === pub) return script
+        }
+        val script = SweepFee.destinationScript(getAddress(pub))
+        destinationScriptCache = pub to script
+        return script
     }
 
     private fun getBipFormatSupplier(bipFormat: BipFormat?): BipFormatSupplier {
@@ -1165,10 +1478,11 @@ class PreviewBottomSheet : GenericBottomSheet() {
 
     private fun hasPreviewState(): Boolean {
         val utxos = arguments?.getString(ARG_UTXOS)
+        val key = SweepKeyHolder.get(arguments?.getString(ARG_SESSION))
         return selectedPubKey != null && selectedCollection != null
             && !utxos.isNullOrEmpty() && utxos != "[]"
             && bipFormatFromId(arguments?.getString(ARG_BIP)) != null
-            && !arguments?.getString(ARG_WIF).isNullOrEmpty()
+            && !key.isNullOrEmpty()
     }
 
     private fun editArgs(block: Bundle.() -> Unit) {
@@ -1190,9 +1504,11 @@ class PreviewBottomSheet : GenericBottomSheet() {
         private const val ARG_PUBKEY = "sweep_preview_arg_pubkey"
         private const val ARG_UTXOS = "sweep_preview_arg_utxos"
         private const val ARG_BIP = "sweep_preview_arg_bip"
-        private const val ARG_WIF = "sweep_preview_arg_wif"
     }
 }
+
+/** #810: non-secret session id shared by the sweep sheet and its preview. */
+internal const val ARG_SESSION = "sweep_session"
 
 
 class ScanPrivKeyFragment : BottomSheetDialogFragment() {
@@ -1228,6 +1544,7 @@ class ScanPrivKeyFragment : BottomSheetDialogFragment() {
 
     override fun onResume() {
         super.onResume()
+        if (isHostSessionLocked()) return
         if (AndroidUtil.isPermissionGranted(Manifest.permission.CAMERA, appContext)) {
             mCodeScanner.startScanner()
         }

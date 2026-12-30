@@ -10,7 +10,7 @@ import com.samourai.sentinel.core.SentinelState
 import com.samourai.sentinel.core.dojoErrorEnvelope
 import com.samourai.sentinel.data.AddressTypes
 import com.samourai.sentinel.helpers.SafeJson
-import com.samourai.sentinel.helpers.fromJSON
+import com.samourai.sentinel.helpers.fromUntrustedJson
 import com.samourai.sentinel.tor.EnumTorState
 import com.samourai.sentinel.tor.SentinelTorManager
 import com.samourai.sentinel.ui.dojo.DojoUtility
@@ -74,6 +74,21 @@ open class ApiService {
      */
     @Volatile
     internal var beforeNewCall: ((OkHttpClient, Request) -> Unit)? = null
+    /**
+     * Observes each [callOn] response after the socket has been released.
+     * The expired-token retry test uses this to check that the first
+     * response is closed before the resend. Null in production.
+     */
+    @Volatile
+    internal var afterCall: ((Response) -> Unit)? = null
+    /**
+     * Called when a [callOn] response body is closed. The in-memory
+     * body [Call.await] returns is a Buffer, whose close is a no-op
+     * on isOpen, so the expired-token retry test uses this hook.
+     * Null in production.
+     */
+    @Volatile
+    internal var onResponseClosed: ((Response) -> Unit)? = null
     private val  JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     private val HARDENED = 2147483648
 
@@ -123,10 +138,17 @@ open class ApiService {
         val sentGeneration = DojoReportedVersion.pairingGeneration()
         val sentTo = runCatching { getAPIUrl() }.getOrNull()
         val dojoCall = isDojoCall(sentTo, request)
+        // #648: the liveness epoch at send time. A failure that comes back
+        // after a verify, rotate or Tor restart is not recorded.
+        val sentEpoch = com.samourai.sentinel.tor.TorLiveness.gate.epoch
+        // #779: contact generation at send time. A failure that comes
+        // back after a successful registration burst is not recorded.
+        val sentConfirmGeneration = DojoReachability.generation
         return try {
-            val response = captured.newCall(request).await(maxBodyBytes = maxBodyBytes)
+            val response = notifyWhenClosed(captured.newCall(request).await(maxBodyBytes = maxBodyBytes))
+            afterCall?.invoke(response)
             if (dojoCall) {
-                noteDojoResponse(response)
+                noteDojoResponse(response, sentEpoch, sentConfirmGeneration)
                 noteDojoVersion(response, sentTo, sentGeneration)
             }
             response
@@ -138,14 +160,64 @@ open class ApiService {
             // then skips every later collection. /wallet keeps its
             // cap and says so. Other capped reads keep the original
             // exception (the previous-transaction tests depend on it).
+            // #782: the sheet still records it as the app failing to
+            // read the reply. The row's contact is left as it was.
+            if (dojoCall) {
+                DojoReachability.recordLocalFailure(
+                    e,
+                    startedEpoch = sentEpoch,
+                    startedGeneration = sentConfirmGeneration,
+                    path = request.url.encodedPath,
+                    unreadableReply = true,
+                )
+            }
             if (dojoCall && isWalletRequest(request)) {
                 throw DojoReplyTooLarge()
             }
             throw e
         } catch (e: java.io.IOException) {
-            if (dojoCall) DojoReachability.recordTransport(e)
+            if (dojoCall) DojoReachability.recordTransport(
+                e,
+                startedEpoch = sentEpoch,
+                startedGeneration = sentConfirmGeneration,
+                path = request.url.encodedPath,
+            )
+            throw e
+        } catch (e: Exception) {
+            // Failed on the device before the Dojo could answer. The
+            // row keeps its last contact. The sheet names this as the app.
+            if (dojoCall) {
+                DojoReachability.recordLocalFailure(
+                    e,
+                    startedEpoch = sentEpoch,
+                    startedGeneration = sentConfirmGeneration,
+                    path = request.url.encodedPath,
+                )
+            }
             throw e
         }
+    }
+
+    /**
+     * Wraps [response] so [onResponseClosed] runs when the body is
+     * closed. No-op when the hook is null.
+     */
+    private fun notifyWhenClosed(response: Response): Response {
+        val hook = onResponseClosed ?: return response
+        val original = response.body ?: return response
+        val wrapped = object : okhttp3.ResponseBody() {
+            override fun contentType() = original.contentType()
+            override fun contentLength() = original.contentLength()
+            override fun source() = original.source()
+            override fun close() {
+                try {
+                    original.close()
+                } finally {
+                    hook(response)
+                }
+            }
+        }
+        return response.newBuilder().body(wrapped).build()
     }
 
     /**
@@ -160,13 +232,20 @@ open class ApiService {
         return TokenAuthenticator.isDojoTarget(configured, request.url)
     }
 
-    private fun noteDojoResponse(response: Response) {
-        val envelope = try {
-            dojoErrorEnvelope(response.peekBody(DOJO_STATUS_PEEK_BYTES).string())
+    private fun noteDojoResponse(response: Response, sentEpoch: Int, sentConfirmGeneration: Int) {
+        val prefix = try {
+            response.peekBody(DOJO_STATUS_PEEK_BYTES).string()
         } catch (_: Exception) {
-            false
+            ""
         }
-        DojoReachability.recordHttp(response.code, envelope)
+        DojoReachability.recordHttp(
+            response.code,
+            dojoErrorEnvelope(prefix),
+            startedEpoch = sentEpoch,
+            startedGeneration = sentConfirmGeneration,
+            path = response.request.url.encodedPath,
+            tokenExpired = response.code == 401 && isDojoInvalidJwtBody(prefix),
+        )
     }
 
     /**
@@ -208,13 +287,17 @@ open class ApiService {
         }
         return apiScope.launch(failureHandler) {
             if (dojoUtility.getApiKey() != null) {
+                // #709: capture the pairing before the call; a late
+                // answer must not write tokens after an unpair or a
+                // re-pair redefined the pairing while it was in flight.
+                val sentGeneration = DojoReportedVersion.pairingGeneration()
                 // No catch-and-wrap: let the original exception (type and
                 // stack intact) complete the Job so observers can
                 // classify it; the CEH above keeps it off the process.
                 val response = authenticateDojo(dojoUtility.getApiKey()!!)
                 if (response.isSuccessful) {
                     val string = response.body?.string()
-                    string?.let { dojoUtility.setAuthToken(it) }
+                    string?.let { dojoUtility.setAuthTokenIfCurrent(it, sentGeneration) }
                 }
             }
         }
@@ -275,6 +358,11 @@ open class ApiService {
     )
 
     private suspend fun performDojoRefresh(): Boolean {
+        // #709: the pairing both requests leave under. An unpair or a
+        // re-pair while a call is in flight bumps it, and the late
+        // answer is dropped instead of writing the previous Dojo's
+        // credentials over the new pairing (or over nothing).
+        val sentGeneration = DojoReportedVersion.pairingGeneration()
         // 1. Preferred: exchange the refresh token.
         val refreshToken = prefsUtil.refreshToken
         if (!refreshToken.isNullOrEmpty()) {
@@ -282,11 +370,21 @@ open class ApiService {
                 val response = refreshDojoToken(refreshToken)
                 val body = response.body?.string()
                 if (response.isSuccessful && body != null && body.contains("authorizations")) {
-                    dojoUtility.setAuthToken(body)
+                    // #709: a dropped answer is not a refresh. Reporting
+                    // success here made TokenAuthenticator retry the old
+                    // Dojo's request with whatever token the new pairing
+                    // had stored. No fallback login either: the pairing
+                    // it would run under is gone.
+                    if (!dojoUtility.setAuthTokenIfCurrent(body, sentGeneration)) {
+                        Timber.w("Dojo /auth/refresh answer dropped: the pairing changed")
+                        return false
+                    }
                     Timber.i("Dojo token refreshed via /auth/refresh")
                     return true
                 }
                 Timber.w("Dojo /auth/refresh rejected (code ${response.code}); trying API key")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.w(e, "Dojo /auth/refresh failed; trying API key")
             }
@@ -303,12 +401,17 @@ open class ApiService {
             val response = authenticateDojo(apiKey)
             val body = response.body?.string()
             if (response.isSuccessful && body != null && body.contains("authorizations")) {
-                dojoUtility.setAuthToken(body)
+                if (!dojoUtility.setAuthTokenIfCurrent(body, sentGeneration)) {
+                    Timber.w("Dojo /auth/login answer dropped: the pairing changed")
+                    return false
+                }
                 Timber.i("Dojo token refreshed via /auth/login")
                 return true
             }
             Timber.e("Dojo /auth/login rejected (code ${response.code})")
             return false
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.e(e, "Dojo /auth/login failed")
             return false
@@ -336,12 +439,83 @@ open class ApiService {
     }
 
 
+
+    /**
+     * Sends [request] and, if the Dojo rejects it as an expired access
+     * token, refreshes the login once and resends.
+     *
+     * Dojo's authorizations manager maps a failed JWT verification
+     * (including expiry) to errors.auth.INVALID_JWT, "Invalid JSON Web
+     * Token". The HTTP server turns every errors.auth message into HTTP
+     * 401 with `{"status":"error","error":"Invalid JSON Web Token"}`
+     * (samourai-dojo: lib/auth/authorizations-manager.ts
+     * isAuthenticated / _verifyAccessToken; lib/http-server/http-server.ts
+     * onError; lib/errors.ts).
+     *
+     * A failed refresh returns the original response so the caller can
+     * surface that error. Timeouts and other failures are not retried.
+     *
+     * These calls keep [excludeAuthenticator]: TokenAuthenticator would
+     * also retry a 401, and stacking both would re-POST twice. The
+     * authenticator stays off login, refresh and third-party [request]
+     * for the reasons in #470 and #468.
+     */
+    private suspend fun callOnRetryingExpiredJwt(
+        captured: OkHttpClient,
+        request: Request,
+        maxBodyBytes: Int? = null,
+    ): Response {
+        val first = callOn(captured, request, maxBodyBytes)
+        if (!isExpiredDojoJwt(first)) return first
+        val configured = runCatching { getAPIUrl() }.getOrNull()
+        if (!TokenAuthenticator.isDojoTarget(configured, first.request.url)) return first
+        val refreshed = try {
+            refreshDojoAuth()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w("Dojo login refresh failed (%s)", e.javaClass.simpleName)
+            false
+        }
+        if (!refreshed) return first
+        first.close()
+        return callOn(captured, request, maxBodyBytes)
+    }
+
+    /** HTTP 401 whose body is Dojo's INVALID_JWT error. */
+    internal fun isExpiredDojoJwt(response: Response): Boolean {
+        if (response.code != 401) return false
+        val body = try {
+            response.peekBody(SafeJson.SMALL_BODY_MAX_BYTES.toLong()).string()
+        } catch (_: Exception) {
+            return false
+        }
+        return isDojoInvalidJwtBody(body)
+    }
+
+    /**
+     * True when [body] parses as exactly
+     * `{"status":"error","error":"Invalid JSON Web Token"}`.
+     * A malformed body, an HTML 401, or any other JSON shape is false
+     * and does not throw.
+     */
+    internal fun isDojoInvalidJwtBody(body: String): Boolean {
+        val json = try {
+            SafeJson.parseObject(body)
+        } catch (_: Exception) {
+            return false
+        }
+        return json.length() == 2 &&
+            json.opt("status") == "error" &&
+            json.opt("error") == DOJO_INVALID_JWT
+    }
+
     suspend fun checkImportStatus(pubKey: String) = withContext(Dispatchers.IO) {
         val http = buildClient(excludeAuthenticator = true)
         val request = Request.Builder()
             .url("${getAPIUrl()}/xpub/${pubKey}/import/status")
             .build()
-        val response = callOn(http, request, maxBodyBytes = SafeJson.SMALL_BODY_MAX_BYTES)
+        val response = callOnRetryingExpiredJwt(http, request, maxBodyBytes = SafeJson.SMALL_BODY_MAX_BYTES)
         val status = response.body?.string()
         if (!status.isNullOrEmpty()) {
             val json = SafeJson.parseObject(status)
@@ -370,15 +544,18 @@ open class ApiService {
         if ((xpub.child + HARDENED).toString().equals("2147483646"))
             segwitValue = "bip84"
 
-        val http = buildClient(excludeAuthenticator = true)
-        http.newBuilder()
+        val http = buildClient(excludeAuthenticator = true).newBuilder()
             .connectTimeout(120, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .callTimeout(120, TimeUnit.SECONDS)
+            .build()
 
         val formBody = FormBody.Builder()
             .add("xpub", pubKey)
-            .add("segwit", segwitValue)
+            // #843: an empty segwit value means BIP44. Dojo's
+            // validateArgsPostXpub rejects a present-but-empty field
+            // with HTTP 400, so BIP44 omits the field entirely.
+            .apply { if (segwitValue.isNotEmpty()) add("segwit", segwitValue) }
             .add("type", "restore")
             .build()
         val request = Request.Builder()
@@ -386,7 +563,7 @@ open class ApiService {
             .post(formBody)
             .build()
 
-        return callOn(http, request, maxBodyBytes = SafeJson.SMALL_BODY_MAX_BYTES)
+        return callOnRetryingExpiredJwt(http, request, maxBodyBytes = SafeJson.SMALL_BODY_MAX_BYTES)
     }
 
     /**
@@ -422,7 +599,11 @@ open class ApiService {
                     // A loose address is tracked without a derivation scheme;
                     // sending one would have Dojo treat it as an HD account.
                     if (addressType != null && addressType != AddressTypes.ADDRESS) {
-                        add("segwit", dojoSegwitParam(pubKey, addressType))
+                        // #843: same rule as importXpub - an empty param
+                        // means BIP44 and must omit the field, not send it
+                        // empty (Dojo's validateArgsPostXpub rejects it).
+                        dojoSegwitParam(pubKey, addressType).takeIf { it.isNotEmpty() }
+                            ?.let { add("segwit", it) }
                     }
                 }
                 .build()
@@ -432,7 +613,7 @@ open class ApiService {
                 .post(formBody)
                 .build()
 
-            callOn(rescanClient, request, maxBodyBytes = SafeJson.SMALL_BODY_MAX_BYTES)
+            callOnRetryingExpiredJwt(rescanClient, request, maxBodyBytes = SafeJson.SMALL_BODY_MAX_BYTES)
         }
 
     /**
@@ -445,7 +626,8 @@ open class ApiService {
      * rescan into a re-derivation under a different scheme.
      *
      * Dojo lowercases the value and treats anything that is not "bip49" or
-     * "bip84" as BIP44, which is why BIP44 is sent as an empty string.
+     * "bip84" as BIP44. #843: BIP44 omits the field entirely -
+     * Dojo rejects a present-but-empty value with HTTP 400.
      */
     private fun dojoSegwitParam(pubKey: String, addressType: AddressTypes): String {
         val xpub = XPUB(pubKey)
@@ -461,9 +643,13 @@ open class ApiService {
         }
     }
 
-    suspend fun fetchAddressForSweep(address: String): MutableList<UnspentOutput> {
+    open suspend fun fetchAddressForSweep(address: String): MutableList<UnspentOutput> {
         val response = getWallet(address)
-        val items: WalletResponse = fromJSON<WalletResponse>(response.body!!.string())!!
+        val items: WalletResponse = fromUntrustedJson<WalletResponse>(
+            response.body!!.string(),
+            maxChars = SafeJson.WALLET_MAX_BYTES,
+            maxValues = SafeJson.WALLET_MAX_VALUES,
+        )!!
         return Arrays.asList(*items.unspent_outputs)
     }
 
@@ -484,7 +670,7 @@ open class ApiService {
             .post(formBody)
             .build()
 
-        return callOn(http, request)
+        return callOnRetryingExpiredJwt(http, request, maxBodyBytes = SafeJson.SMALL_BODY_MAX_BYTES)
     }
 
 
@@ -513,9 +699,9 @@ open class ApiService {
         val http = buildClient(excludeAuthenticator = true)
         val request = Request.Builder()
             .get()
-            .url("${getAPIUrl()}/tx/$utxoHash/HEX")
+            .url("${getAPIUrl()}/tx/$utxoHash/hex")
             .build()
-        return callOn(http, request, maxBodyBytes = ImportLimits.PREV_TX_RESPONSE_MAX_BYTES)
+        return callOnRetryingExpiredJwt(http, request, maxBodyBytes = ImportLimits.PREV_TX_RESPONSE_MAX_BYTES)
     }
 
 
@@ -568,6 +754,33 @@ open class ApiService {
             .url("${getAPIUrl()}/wallet?active=${pubKey}")
             .build()
         return callOn(http, request, maxBodyBytes = SafeJson.WALLET_MAX_BYTES)
+    }
+
+    /**
+     * `/wallet` for a list of loose addresses: the gap probe's found
+     * addresses, sent without any account key. The Dojo imports an
+     * address it does not know yet (one history lookup) and only reads
+     * it on later calls. Same parameter and client as [getWallet].
+     */
+    open suspend fun getWalletForAddresses(addresses: List<String>): Response {
+        require(addresses.isNotEmpty()) { "no addresses" }
+        // The same plain-address check as /seen: only addresses go in.
+        dojoSeenQuery(addresses)
+        return getWallet(addresses.joinToString("|"))
+    }
+
+    /**
+     * Dojo `GET /seen`: whether each of [addresses] was ever used, from
+     * the Dojo's indexer. Read only - the Dojo imports and stores
+     * nothing for it, unlike `/wallet?active=`. Used by the gap probe.
+     * Same client as [getWallet]: Tor gate, access token, timeouts.
+     */
+    open suspend fun getSeen(addresses: List<String>): Response {
+        val http = buildClient()
+        val request = Request.Builder()
+            .url("${getAPIUrl()}${dojoSeenQuery(addresses)}")
+            .build()
+        return callOn(http, request, maxBodyBytes = SafeJson.SMALL_BODY_MAX_BYTES)
     }
 
     /**
@@ -636,7 +849,11 @@ open class ApiService {
             }
         } else {
             if (json.has("status") && json.getString("status").equals("error")) {
-                throw  Exception(json.getJSONObject("error").getString("message"))
+                val message = json.getJSONObject("error").getString("message")
+                if (isAlreadyKnownBroadcastMessage(message)) {
+                    throw TransactionAlreadyKnown(message)
+                }
+                throw Exception(message)
             } else {
                 throw InvalidResponse()
             }
@@ -645,6 +862,13 @@ open class ApiService {
 
     class ApiNotConfigured : Throwable(message = "Api endpoint is not configured")
     class InvalidResponse : Throwable(message = "Invalid response")
+
+    /**
+     * The node already has this transaction (mempool or chain). The
+     * push is not a success for labels or the success sheet, but the
+     * outputs can be recorded as recently paid: over-skipping is safe.
+     */
+    class TransactionAlreadyKnown(message: String) : Exception(message)
 
     /**
      * #522: a Dojo response envelope whose status is "error" - the
@@ -676,6 +900,9 @@ open class ApiService {
         /** Head of a Dojo body, enough to see `"status":"error"` and nothing else. */
         private const val DOJO_STATUS_PEEK_BYTES = 80L
 
+        /** Dojo errors.auth.INVALID_JWT (lib/errors.ts). */
+        internal const val DOJO_INVALID_JWT = "Invalid JSON Web Token"
+
         /** Tor SOCKS handshake. A dead onion fails here, once. */
         internal const val TOR_CONNECT_SECONDS = 45L
 
@@ -701,12 +928,13 @@ open class ApiService {
         /**
          * #229: true when the endpoint's parsed host ends in .onion.
          * Parsed via java.net.URI - never a substring match (the old WebUtil
-         * gate treated "https://example.com/onion" as an onion). Unparseable
-         * or missing URL fails closed (false).
+         * gate treated "https://example.com/onion" as an onion). One trailing
+         * dot is ignored, the same host pairing accepts. Unparseable or
+         * missing URL fails closed (false).
          */
         private fun isOnionEndpoint(url: String?): Boolean {
             val host = url?.let { runCatching { URI(it).host }.getOrNull() }
-            return host?.lowercase()?.endsWith(".onion") == true
+            return endpointHostIsOnion(host)
         }
 
         fun buildClient(
@@ -720,6 +948,9 @@ open class ApiService {
             // without going through Application.onCreate.
             OkHttpLogRedaction.install()
             val builder = OkHttpClient.Builder()
+                // A 307 or 308 must not re-POST a body, including an xpub, to another host.
+                .followRedirects(false)
+                .followSslRedirects(false)
             // #264/#96 (Arc B): the #258 silencer is retired. The wire
             // logger returns at Level.BASIC - request and response lines
             // only; headers and bodies never log (addresses, payload
@@ -737,24 +968,34 @@ open class ApiService {
                     builder.authenticator(TokenAuthenticator(apiService))
             }
 
-            // #229/#135: if reaching this endpoint requires Tor (Tor-required
-            // mode, or the endpoint itself is an onion), refuse to build a
-            // direct client while Tor is not fully ready. ON alone is not
-            // enough - it is published at boot=5, before the SOCKS listener
-            // exists (#135), and a proxy-less client both leaks (clearnet
-            // direct connection) and fails anyway (system DNS on .onion).
-            // Mirrors the WebSocketHandler.connect() gate. Fails closed
-            // through the existing ApiNotConfigured degrade paths (#125).
+            // #229/#135/#693: if reaching this endpoint requires Tor
+            // (Tor-required mode, or the endpoint itself is an onion),
+            // refuse to build a direct client while Tor is not fully
+            // ready. Snapshot state and proxy once so a mid-build flip
+            // cannot skip the proxy on a Tor-required endpoint. ON alone
+            // is not enough - it is published at boot=5, before the SOCKS
+            // listener exists (#135), and a proxy-less client both leaks
+            // (clearnet direct connection) and fails anyway (system DNS
+            // on .onion). Mirrors the WebSocketHandler.connect() gate.
+            // Fails closed through the existing ApiNotConfigured degrade
+            // paths (#125).
             val endpointNeedsTor = SentinelState.isTorRequired() || isOnionEndpoint(url)
-            if (endpointNeedsTor && !SentinelTorManager.isTorReady()) {
+            val torState = SentinelTorManager.getTorState()
+            val torStateEnum = torState.state
+            val torProgress = torState.progressIndicator
+            val torProxy = SentinelTorManager.getProxy()
+            val torReady = torStateEnum == EnumTorState.ON &&
+                torProgress == 100 &&
+                torProxy != null
+            if (endpointNeedsTor && !torReady) {
                 Timber.w(
                     "buildClient: endpoint needs Tor but Tor is not ready " +
-                        "(state=${SentinelTorManager.getTorState().state}) - failing closed"
+                        "(state=$torStateEnum) - failing closed"
                 )
                 throw ApiNotConfigured()
             }
 
-            if (SentinelTorManager.getTorState().state == EnumTorState.ON) {
+            if (torStateEnum == EnumTorState.ON) {
                 // A dead Dojo onion fails in the SOCKS handshake (often
                 // "TTL expired") or by sitting until the connect timeout.
                 // OkHttp's default connection retry repeated that wait, so
@@ -770,13 +1011,13 @@ open class ApiService {
                 builder.readTimeout(TOR_READ_SECONDS, TimeUnit.SECONDS)
                 builder.writeTimeout(TOR_WRITE_SECONDS, TimeUnit.SECONDS)
                 builder.connectTimeout(TOR_CONNECT_SECONDS, TimeUnit.SECONDS)
-                // #229: the SOCKS proxy is only live once bootstrap completes.
-                // builder.proxy(null) would have meant a DIRECT connection - a
-                // de-anonymization leak for a user who asked for Tor. Fail
-                // closed instead; callers already degrade on ApiNotConfigured.
-                val torProxy = SentinelTorManager.getProxy()
-                    ?: throw ApiNotConfigured()
-                builder.proxy(torProxy)
+                // #229/#693: the SOCKS proxy is only live once bootstrap
+                // completes. builder.proxy(null) would have meant a DIRECT
+                // connection - a de-anonymization leak for a user who
+                // asked for Tor. Use the snapshotted proxy, or fail closed
+                // if it is unavailable. Callers already degrade on
+                // ApiNotConfigured.
+                builder.proxy(torProxy ?: throw ApiNotConfigured())
                 // #229: host-scoped TLS. Clearnet HTTPS over Tor keeps FULL
                 // normal verification (an exit node cannot forge a valid
                 // certificate - that is the entire fix); relaxation now applies
@@ -806,8 +1047,18 @@ open class ApiService {
                         // today, but if the at-interceptor ever lands in one aimed
                         // elsewhere, the token must not follow the request off the
                         // configured endpoint.
+                        // #709: url is the endpoint captured when this client
+                        // was built. A re-pair between the build and this
+                        // interceptor running (a call queued behind others)
+                        // would attach the new Dojo's token to a request still
+                        // aimed at the old one, so the request must also
+                        // target the endpoint configured now.
                         if (!token.isNullOrEmpty() && SentinelState.isDojoEnabled() &&
-                            TokenAuthenticator.isDojoTarget(url, original.url)) {
+                            TokenAuthenticator.isDojoTarget(url, original.url) &&
+                            TokenAuthenticator.isDojoTarget(
+                                runCatching { apiService?.getAPIUrl() ?: url }.getOrNull(),
+                                original.url
+                            )) {
                             val url = original.url.newBuilder()
                                 // Drop any stale token before adding the fresh one,
                                 // otherwise a retried request carries both.
@@ -834,3 +1085,18 @@ open class ApiService {
  */
 internal fun dojoTxsQuery(pubKey: String, page: Int, count: Int): String =
     "/txs?active=$pubKey&page=$page&count=$count"
+
+/**
+ * Dojo GET /seen query for the gap probe. The only parameter is
+ * `addresses`, pipe separated: never `active`, `new` or `pubkey`, which
+ * make the Dojo import or derive. Each address must be plain
+ * alphanumeric, as the Dojo itself requires, so nothing else can ride
+ * along in the query.
+ */
+internal fun dojoSeenQuery(addresses: List<String>): String {
+    require(addresses.isNotEmpty()) { "no addresses" }
+    require(addresses.all { a -> a.isNotEmpty() && a.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' } }) {
+        "addresses must be alphanumeric"
+    }
+    return "/seen?addresses=" + addresses.joinToString("|")
+}

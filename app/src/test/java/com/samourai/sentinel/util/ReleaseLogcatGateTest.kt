@@ -1,6 +1,7 @@
 package com.samourai.sentinel.util
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -131,7 +132,20 @@ class ReleaseLogcatGateTest {
         assertTrue(result.out, result.out.contains("OutputStream System.err"))
         assertTrue(result.out, result.out.contains("Appendable"))
         assertTrue(result.out, result.out.contains("FileDescriptor.err"))
+        assertTrue(result.out, result.out.contains("dex self-test ok"))
         assertTrue(result.out, result.out.contains("renamed non-NOP binder"))
+        assertFalse(result.out, result.out.contains("was not rejected"))
+    }
+
+    @Test
+    fun dexGateFlagsATorEventNoticeOrWarnReference() {
+        val result = run("scripts/check-release-dex.py", "--self-test")
+        assertEquals(result.out, 0, result.code)
+        assertTrue(result.out, result.out.contains("dex self-test ok"))
+        assertTrue(result.out, result.out.contains("TorEvent NOTICE/WARN reference"))
+        assertTrue(result.out, result.out.contains("ERR/INFO/DEBUG"))
+        assertTrue(result.out, result.out.contains("entries/valueOf"))
+        assertFalse(result.out, result.out.contains("was not rejected"))
     }
 
     @Test

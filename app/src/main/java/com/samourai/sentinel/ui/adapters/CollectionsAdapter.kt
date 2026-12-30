@@ -1,7 +1,6 @@
 package com.samourai.sentinel.ui.adapters
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.os.Handler
 import android.os.Looper
 import android.view.LayoutInflater
@@ -21,6 +20,7 @@ import com.samourai.sentinel.ui.utils.Preferences
 import com.samourai.sentinel.ui.utils.PrefsUtil
 import com.samourai.sentinel.util.BalanceDisplayFormatter
 import com.samourai.sentinel.util.BalanceDisplayMode
+import com.samourai.sentinel.util.StreetModeDisplay
 import com.samourai.sentinel.util.MonetaryUtil
 import com.samourai.sentinel.util.figuresFor
 import org.bitcoinj.core.Coin
@@ -37,10 +37,20 @@ import kotlin.reflect.KProperty
 class
 CollectionsAdapter : RecyclerView.Adapter<CollectionHolder>() {
 
-    private var onClickListener: (PubKeyCollection) -> Unit = {};
-    private var layoutType: LayoutType = LayoutType.ROW;
-    private val prefsUtil: PrefsUtil by inject(PrefsUtil::class.java)
-    private val walletIconTint = ColorStateList.valueOf(0xFFE4E4E4.toInt())
+    // #444: drag-to-reorder, gated per host. Home enables it (setDragEnabled(true));
+    // the choose-collection sheet and the sweep picker never do - they serve
+    // the stacked layout and no ItemTouchHelper is attached there, so the
+    // handle view only ever binds on Home rows.
+     private var onClickListener: (PubKeyCollection) -> Unit = {};
+     private var layoutType: LayoutType = LayoutType.ROW;
+    // #444: started by the handle view (and by a long-press on the row,
+    // ItemTouchHelper's isLongPressDragEnabled default) - never by a plain tap.
+    private var onStartDrag: ((RecyclerView.ViewHolder) -> Unit)? = null;
+    // #444: whether this adapter's rows may start a drag at all. Off by default,
+    // so a sheet adapter that never opted in cannot start one even if a helper
+    // were attached by mistake.
+    private var dragEnabled: Boolean = false;
+     private val prefsUtil: PrefsUtil by inject(PrefsUtil::class.java)
 
     // #429: grey-out rendering constants. The dim rides the row's
     // CONTENT views (dimRowContent), not itemView.alpha - the item
@@ -103,9 +113,106 @@ CollectionsAdapter : RecyclerView.Adapter<CollectionHolder>() {
         this.layoutType = layout
     }
 
+    /**
+     * #444: opts this adapter's host into drag-to-reorder and hands over the
+     * drag-start hook (Home wires it to ItemTouchHelper.startDrag). Default-off
+     * keeps the choose-collection sheet and the sweep picker drag-free: they
+     * never call this, so their rows can't start a drag even by long-press,
+     * and nothing attaches an ItemTouchHelper there anyway.
+     */
+    fun setDragEnabled(enabled: Boolean, onStartDrag: (RecyclerView.ViewHolder) -> Unit) {
+        this.dragEnabled = enabled
+        this.onStartDrag = if (enabled) onStartDrag else null
+    }
+
+    /**
+     * #444: moves the item at [fromIndex] to [toIndex] in the differ's list
+     * and submits the reordered copy. AsyncListDiffer.currentList is
+     * read-only for our purposes (the adapter must never mutate it in place -
+     * the same discipline as update(), which copies each item), so the move
+     * is a fresh list submitted through the same differ path. Called from
+     * ItemTouchHelper.Callback.onMove for each crossing of one drag, so it
+     * must stay cheap and must not emit: persistence and the LiveData
+     * emission ride the repository write (see HomeActivity's onMove).
+     */
+    fun moveItem(fromIndex: Int, toIndex: Int) {
+        val current = mDiffer.currentList
+        if (fromIndex == toIndex) return
+        if (fromIndex < 0 || fromIndex >= current.size) return
+        if (toIndex < 0 || toIndex >= current.size) return
+        val reordered = ArrayList<PubKeyCollection>(current.size)
+        current.forEach { reordered.add(it.copy()) }
+        reordered.add(toIndex, reordered.removeAt(fromIndex))
+        mDiffer.submitList(reordered)
+    }
+
+    /**
+     * #444: whether this holder's row may start a drag. True only on Home:
+     * dragEnabled is opt-in (setDragEnabled) and the handle view exists only
+     * in the row layout. ItemTouchHelper.Callback.getMovementFlags reads
+     * this so a disabled host reports 0 drag directions and long-press stays
+     * a no-op even if a helper were attached by mistake.
+     */
+    fun isDragEnabled(): Boolean = dragEnabled
+
     // #429: symmetric register/remove - see testnetChangeListener.
+    override fun onViewRecycled(holder: CollectionHolder) {
+        super.onViewRecycled(holder)
+        resetStaleDragLift(holder.view, recycled = true)
+    }
+
+    /**
+     * A row lifted for a drag must never come back scaled, raised, or
+     * wearing the lifted card background. While a row is lifted it carries
+     * the collection_row_drag_background tag, and its RecyclerView carries
+     * the same tag pointing at that row, so a bind of the row still being
+     * dragged (a repository emission rebinds mid-drag) leaves the lift
+     * alone. Any other tagged row, and any recycled row, goes back to rest.
+     */
+    private fun resetStaleDragLift(view: View, recycled: Boolean = false) {
+        val lifted = view.getTag(R.id.collection_row_drag_background) != null
+        if (!lifted) {
+            if (view.scaleX != 1f || view.scaleY != 1f || view.translationZ != 0f) {
+                view.animate().cancel()
+                view.scaleX = 1f
+                view.scaleY = 1f
+                view.translationZ = 0f
+            }
+            return
+        }
+        val parent = view.parent as? RecyclerView
+        val activeDrag = parent?.getTag(R.id.collection_row_drag_background) === view
+        if (activeDrag && !recycled) {
+            return
+        }
+        view.animate().cancel()
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.translationZ = 0f
+        view.elevation = 0f
+        val value = android.util.TypedValue()
+        view.context.theme.resolveAttribute(android.R.attr.selectableItemBackground, value, true)
+        if (value.resourceId != 0) {
+            view.setBackgroundResource(value.resourceId)
+        }
+        view.setTag(R.id.collection_row_drag_background, null)
+        // A recycled row is already detached, so look up the host through
+        // the RecyclerView this adapter is attached to.
+        if (recycled) {
+            val host = parent ?: attachedRecyclerView
+            if (host != null && host.getTag(R.id.collection_row_drag_background) === view) {
+                host.setTag(R.id.collection_row_drag_background, null)
+            }
+        }
+    }
+
+    // Host RecyclerView, kept so a recycled (detached) row can still clear
+    // the host's active-drag tag.
+    private var attachedRecyclerView: RecyclerView? = null
+
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
         super.onAttachedToRecyclerView(recyclerView)
+        attachedRecyclerView = recyclerView
         prefsUtil.addListener(testnetChangeListener)
         // #429 device leg 2: a change-flicker mitigation on hosts
         // that run a SimpleItemAnimator at attach (the
@@ -121,6 +228,9 @@ CollectionsAdapter : RecyclerView.Adapter<CollectionHolder>() {
 
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
         prefsUtil.removeListener(testnetChangeListener)
+        if (attachedRecyclerView === recyclerView) {
+            attachedRecyclerView = null
+        }
         super.onDetachedFromRecyclerView(recyclerView)
     }
 
@@ -150,6 +260,7 @@ CollectionsAdapter : RecyclerView.Adapter<CollectionHolder>() {
 //    }
 
     override fun onBindViewHolder(holder: CollectionHolder, position: Int) {
+        resetStaleDragLift(holder.view)
         val df = DecimalFormat("#")
         df.minimumIntegerDigits = 1
         df.minimumFractionDigits = 8
@@ -158,7 +269,7 @@ CollectionsAdapter : RecyclerView.Adapter<CollectionHolder>() {
         val collection = mDiffer.currentList[position];
         holder.title.text = collection.collectionLabel;
         val rowMode =
-            if (prefsUtil.streetMode == true)
+            if (StreetModeDisplay.masks(prefsUtil.streetMode == true, StreetModeDisplay.Surface.BALANCE))
                 BalanceDisplayMode.MASKED
             else
                 BalanceDisplayMode.fromString(prefsUtil.balanceDisplayMode)
@@ -167,13 +278,20 @@ CollectionsAdapter : RecyclerView.Adapter<CollectionHolder>() {
         holder.view.setOnClickListener {
             onClickListener(collection)
         }
-        if (collection.isImportFromWallet) {
-            holder.icon.imageTintList = null
-            holder.icon.setImageResource(R.drawable.ic_ashigaru_logo)
-        } else {
-            holder.icon.imageTintList = walletIconTint
-            holder.icon.setImageResource(R.drawable.ic_baseline_wallet_24)
+
+        // #444: the handle starts a drag on touch (never a plain tap -
+        // the row click above stays the row's own gesture). The stacked
+        // layout has no handle view, so this never binds on the
+        // choose-collection sheet or the sweep picker regardless of
+        // dragEnabled.
+        holder.view.findViewById<ImageView>(R.id.rvItemCollectionDragHandle)?.let { handle ->
+            handle.setOnTouchListener { _, _ ->
+                if (dragEnabled) onStartDrag?.invoke(holder)
+                false
+            }
         }
+        // #642: the same identity the destination picker binds.
+        bindCollectionIcon(holder.icon, collection.isImportFromWallet)
 
         // #429: render state vs the active network. Both arms set
         // content dim AND badge unconditionally - a recycled row can

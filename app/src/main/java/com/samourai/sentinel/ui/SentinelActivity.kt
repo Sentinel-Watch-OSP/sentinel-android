@@ -8,16 +8,23 @@ import android.os.Build
 import android.os.Bundle
 import android.util.DisplayMetrics
 import android.view.MenuItem
+import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.samourai.sentinel.R
 import com.samourai.sentinel.core.access.AccessFactory
+import com.samourai.sentinel.core.access.IdleSecretWatch
+import com.samourai.sentinel.core.access.lockIdleSecrets
+import com.samourai.sentinel.core.access.shouldDisplayWalletSurface
+import java.lang.ref.WeakReference
 import com.samourai.sentinel.ui.fragments.AddNewPubKeyBottomSheet
 import com.samourai.sentinel.ui.utils.PrefsUtil
 import com.samourai.sentinel.ui.views.applyScreenshotPolicy
 import com.samourai.sentinel.ui.views.hasShowingLockScreen
+import com.samourai.sentinel.ui.views.screenshotsBlocked
+import com.samourai.sentinel.ui.whatsnew.WhatsNew
 import com.samourai.sentinel.ui.views.swipeLayout.SwipeBackLayout
 import com.samourai.sentinel.ui.views.swipeLayout.app.SwipeBackActivityBase
 import com.samourai.sentinel.ui.views.swipeLayout.app.SwipeBackActivityHelper
@@ -30,6 +37,17 @@ import kotlin.math.roundToInt
  */
 internal fun shouldBounceUnadmittedSession(sessionAdmitted: Boolean): Boolean =
     !sessionAdmitted
+
+/** #290: a touch that finds the window expired must lock, not just fail to refresh. */
+internal fun shouldRelockOnInteraction(refreshed: Boolean): Boolean = !refreshed
+
+/**
+ * #290: fragments that start hardware (the camera scanners) from their
+ * own onResume ask this first. True while the hosting activity is
+ * locked in place; they resume again once the PIN returns.
+ */
+internal fun androidx.fragment.app.Fragment.isHostSessionLocked(): Boolean =
+    (activity as? SentinelActivity)?.relocking == true
 
 open class SentinelActivity : AppCompatActivity(), SwipeBackActivityBase {
 
@@ -44,14 +62,14 @@ open class SentinelActivity : AppCompatActivity(), SwipeBackActivityBase {
      * process died. That activity used to read the PIN-encrypted
      * payloads (Home's "Could not load collections", #300), export
      * the still-empty in-memory list (#289), or crash on a null
-     * collection (#291) before MainActivity's lock ever ran.
+     * collection (#291) before EntryActivity's lock ever ran.
      * Subclasses implement [onCreateAdmitted], which is not called
      * until this process has been admitted.
      */
     final override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (shouldBounceUnadmittedSession(accessFactory.isSessionAdmitted)) {
-            startActivity(Intent(this, MainActivity::class.java).apply {
+            startActivity(Intent(this, EntryActivity::class.java).apply {
                 // #528: CLEAR_TASK is ignored unless NEW_TASK is set too.
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
             })
@@ -65,6 +83,11 @@ open class SentinelActivity : AppCompatActivity(), SwipeBackActivityBase {
         mHelper.swipeBackLayout
             .setScrollThresHold(0.7f)
         onCreateAdmitted(savedInstanceState)
+        // #787: a recreated screen under the idle lock must not draw
+        // wallet data. The lock window is the only thing on screen.
+        if (!shouldDisplayWalletSurface(accessFactory.payloadSession.isPaused)) {
+            hideWalletSurface()
+        }
     }
 
     /**
@@ -86,19 +109,29 @@ open class SentinelActivity : AppCompatActivity(), SwipeBackActivityBase {
         overridePendingTransition(R.anim.no_anim, R.anim.slide_out)
     }
 
-    override fun onResume() {
+    /**
+     * #290: final so a subclass cannot run resume work on a locked
+     * session. Subclasses put that work in [onAdmittedResume], which
+     * runs only after the session passed the idle check below.
+     */
+    final override fun onResume() {
         super.onResume()
+        resumedActivity = WeakReference(this)
+        relocking = false
+        // A lock that already dropped the key must not resume wallet work
+        // or draw it, even if this instance never saw the timeout itself.
+        if (accessFactory.payloadSession.isPaused) {
+            hideWalletSurface()
+            if (prefsUtil.isPinConfigured()) {
+                lockInPlace()
+            }
+            return
+        }
         // Prefs are nullable by design (GenericPrefDelegate<T?>); `!!` here crashed
         // on a fresh install and after clearAll().
         if (prefsUtil.isPinConfigured() && accessFactory.isTimedOut) {
-            startActivity(Intent(this, MainActivity::class.java).apply {
-                // #528: CLEAR_TASK is ignored unless NEW_TASK is set too.
-                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
-            })
-            // Finish and bail out: continuing to resume behind the lock screen
-            // leaves this activity in a half-initialised state, and anything that
-            // subsequently touches its views throws.
-            finish()
+            lockInPlace()
+            // Bail out: nothing below may run on a locked session.
             return
         }
         // #511: apply Disable Screenshots both ways. The old branch
@@ -107,9 +140,92 @@ open class SentinelActivity : AppCompatActivity(), SwipeBackActivityBase {
         // window. A showing pad keeps the flag until it leaves; its
         // own teardown puts the window back to the setting.
         if (!hasShowingLockScreen()) {
-            window.applyScreenshotPolicy(prefsUtil.displaySecure == true)
+            window.applyScreenshotPolicy(screenshotsBlocked(prefsUtil.displaySecure, prefsUtil.hideAsTasks))
         }
+        if (shouldDisplayWalletSurface(accessFactory.payloadSession.isPaused)) {
+            showWalletSurface()
+        }
+        onAdmittedResume()
     }
+
+    /** Resume work for subclasses. Never called while the session is expired. */
+    protected open fun onAdmittedResume() {}
+
+    /**
+     * The notes dialog is a separate window. Leaving this screen,
+     * including a stop or the lock screen covering it, closes that
+     * window first so it cannot stay visible over the PIN pad. Closing
+     * it here is not a dismissal, so the notes can show again after unlock.
+     */
+    override fun onPause() {
+        if (resumedActivity?.get() === this) {
+            resumedActivity = null
+        }
+        if (!isChangingConfigurations) {
+            WhatsNew.dismiss(supportFragmentManager)
+        }
+        super.onPause()
+    }
+
+    /** The idle timer reached a resumed screen. No touch and no extra resume. */
+    internal fun lockFromTimer() {
+        if (!prefsUtil.isPinConfigured() || !accessFactory.isTimedOut) return
+        lockInPlace()
+    }
+
+    /** #290: true while a re-lock launched from this activity is on its way up. */
+    internal var relocking = false
+        private set
+
+    /**
+     * #772: true after Yes on the notification rationale, until the system
+     * permission result arrives. What's new waits so it does not cover
+     * that sheet.
+     */
+    internal var notificationPermissionRequestOpen = false
+
+    /** #772: unlocked Home may show UI. The lock screen and a re-lock may not. */
+    protected fun sessionIsUnlocked(): Boolean {
+        if (!accessFactory.isSessionAdmitted) return false
+        if (relocking) return false
+        if (prefsUtil.isPinConfigured() && accessFactory.isTimedOut) return false
+        return true
+    }
+
+    /**
+     * #290: lock in place. The lock screen is pushed on top of this
+     * activity instead of clearing the task, so a correct PIN returns
+     * here with the flow intact. The lock screen is opaque and sets the
+     * screenshot policy; backing out of it removes the whole task (#528).
+     */
+    private fun lockInPlace() {
+        if (relocking) return
+        // Close the notes before the lock activity is started. onPause
+        // also closes them, but that runs after the lock window is up.
+        WhatsNew.dismiss(supportFragmentManager)
+        relocking = true
+        // Hide decrypted content before the lock window is up, and before
+        // a recreation of this activity can draw it.
+        hideWalletSurface()
+        IdleSecretWatch.cancelPending()
+        // Pause payload work, then wipe the key from this session. A hung
+        // write cannot hold that key past the session's bound.
+        lockIdleSecrets(accessFactory)
+        startActivity(EntryActivity.relockIntent(this))
+    }
+
+    /** #787: the activity window is not a place to keep showing wallet data. */
+    private fun hideWalletSurface() {
+        window.decorView.visibility = View.INVISIBLE
+    }
+
+    protected fun showWalletSurface() {
+        window.decorView.visibility = View.VISIBLE
+    }
+
+    /** #787: false while the idle lock has paused payload access. */
+    protected fun walletSurfaceOpen(): Boolean =
+        shouldDisplayWalletSurface(accessFactory.payloadSession.isPaused)
 
     /**
      * #290: the idle clock used to count 15 minutes from the last
@@ -118,15 +234,21 @@ open class SentinelActivity : AppCompatActivity(), SwipeBackActivityBase {
      * refreshes the timestamp; the wall still applies in full after
      * real inactivity, and every onResume still enforces it.
      *
-     * MainActivity is a plain AppCompatActivity - not a
+     * EntryActivity is a plain AppCompatActivity - not a
      * SentinelActivity - so this can never fire on the lock pad
-     * itself. updatePin() touches only the timestamp: never
-     * sessionAdmitted, never the payload key.
+     * itself. A touch inside the window only moves the idle clock.
+     * The lock path above is what pauses payload work and clears the key.
      */
     override fun onUserInteraction() {
         super.onUserInteraction()
         if (prefsUtil.isPinConfigured()) {
-            accessFactory.updatePin()
+            // #290: never revives an expired window. An activity that
+            // stayed in front past the window locks on this touch, not
+            // at the next resume.
+            val refreshed = accessFactory.refreshIfActive()
+            if (shouldRelockOnInteraction(refreshed)) {
+                lockInPlace()
+            }
         }
     }
 
@@ -177,6 +299,7 @@ open class SentinelActivity : AppCompatActivity(), SwipeBackActivityBase {
      * instead of showing both at once.
      */
     protected fun askNotificationPermission(onComplete: () -> Unit = {}) {
+        notificationPermissionRequestOpen = false
         MaterialAlertDialogBuilder(this)
             .setTitle(resources.getString(R.string.permission_alert_dialog_title_notifications))
             .setMessage(resources.getString(R.string.permission_dialog_message_notifications))
@@ -185,6 +308,7 @@ open class SentinelActivity : AppCompatActivity(), SwipeBackActivityBase {
             }
             .setPositiveButton(resources.getString(R.string.yes)) { _, _ ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notificationPermissionRequestOpen = true
                     requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),
                         NOTIF_PERMISSION
                     )
@@ -227,6 +351,13 @@ open class SentinelActivity : AppCompatActivity(), SwipeBackActivityBase {
     companion object {
         const val CAMERA_PERMISSION = 20
         const val NOTIF_PERMISSION = 33
+
+        @Volatile
+        private var resumedActivity: WeakReference<SentinelActivity>? = null
+
+        internal fun lockResumedFromTimer() {
+            resumedActivity?.get()?.lockFromTimer()
+        }
     }
 
 }

@@ -243,6 +243,81 @@ class SafeJsonTest {
         assertNull(ex.cause)
     }
 
+    @Test
+    fun aValidBackupBetweenOneAndFiveMegabytesParsesWithTheBackupCap() {
+        // #555 review M1: intake admits up to BACKUP_MAX_BYTES characters,
+        // so a valid ~1.5 MB backup must parse, not be called damaged.
+        val pad = 1_500_000
+        val backup = "{\"time\":1700000000,\"payload\":\"" + "A".repeat(pad) + "\"}"
+        assertTrue(backup.length > SafeJson.MAX_JSON_BYTES)
+        assertTrue(backup.length < SafeJson.LOCAL_BACKUP_MAX_BYTES)
+
+        val parsed = SafeJson.parseObject(
+            backup,
+            JsonSource.LOCAL,
+            maxChars = SafeJson.LOCAL_BACKUP_MAX_BYTES,
+        )
+        assertEquals(pad, parsed.getString("payload").length)
+
+        // Every other caller keeps the 1 MB default.
+        assertEquals(SafeJson.SIZE_MESSAGE, refusedObject(backup, JsonSource.LOCAL).message)
+        assertEquals(SafeJson.SIZE_MESSAGE, refusedObject(backup).message)
+    }
+
+    @Test
+    fun theBackupCapStillRefusesOverFiveMegabytesAndDeepNesting() {
+        val cap = SafeJson.LOCAL_BACKUP_MAX_BYTES
+        assertEquals(5_000_000, cap)
+
+        val atCap = "{\"a\":\"" + "x".repeat(cap - """{"a":""}""".length) + "\"}"
+        assertEquals(cap, atCap.length)
+        SafeJson.parseObject(atCap, JsonSource.LOCAL, maxChars = cap)
+
+        val over = atCap + " "
+        val tooLong = assertThrowsUnsafe {
+            SafeJson.parseObject(over, JsonSource.LOCAL, maxChars = cap)
+        }
+        assertEquals("JSON is longer than $cap characters", tooLong.message)
+        assertNull(tooLong.cause)
+
+        // A bigger cap does not relax depth or value limits.
+        val deep = assertThrowsUnsafe {
+            SafeJson.parseObject(nestedObject(33), JsonSource.LOCAL, maxChars = cap)
+        }
+        assertEquals(SafeJson.DEPTH_MESSAGE, deep.message)
+        val manyValues = "[" + "{},".repeat(SafeJson.MAX_JSON_VALUES) + "{}]"
+        assertTrue(manyValues.length < cap)
+        val values = assertThrowsUnsafe {
+            SafeJson.parseArray(manyValues, JsonSource.LOCAL, maxChars = cap)
+        }
+        assertEquals(SafeJson.VALUES_MESSAGE, values.message)
+        val unclosed = assertThrowsUnsafe {
+            SafeJson.parseObject("[".repeat(10_000), JsonSource.LOCAL, maxChars = cap)
+        }
+        assertEquals(SafeJson.DEPTH_MESSAGE, unclosed.message)
+    }
+
+    @Test
+    fun aCallerCannotAskForMoreThanTheBackupCap() {
+        listOf(0, -1, SafeJson.LOCAL_BACKUP_MAX_BYTES + 1).forEach { bad ->
+            try {
+                SafeJson.parseObject("{}", JsonSource.LOCAL, maxChars = bad)
+                fail("expected IllegalArgumentException for $bad")
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+    }
+
+    private fun assertThrowsUnsafe(block: () -> Unit): UnsafeJsonException {
+        try {
+            block()
+            fail("expected UnsafeJsonException")
+        } catch (e: UnsafeJsonException) {
+            return e
+        }
+        error("unreachable")
+    }
+
     private fun refused(text: String, source: JsonSource = JsonSource.NETWORK): UnsafeJsonException {
         try {
             SafeJson.parseArray(text, source)

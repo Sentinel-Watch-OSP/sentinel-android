@@ -10,14 +10,15 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.samourai.sentinel.R
 import com.samourai.sentinel.data.PubKeyModel
+import com.samourai.sentinel.ui.utils.PrefsUtil
 import com.samourai.sentinel.util.MonetaryUtil
+import com.samourai.sentinel.util.StreetModeDisplay
 import com.samourai.sentinel.util.figuresFor
 import org.bitcoinj.core.Coin
 import org.koin.java.KoinJavaComponent
 import timber.log.Timber
 import java.math.BigInteger
 import java.nio.ByteBuffer
-import java.text.DecimalFormat
 import java.util.*
 import kotlin.collections.ArrayList
 
@@ -26,6 +27,7 @@ class PubkeysAdapter : RecyclerView.Adapter<PubkeysAdapter.CollectionHolder>() {
 
     private var onClickListener: (PubKeyModel) -> Unit = {};
     private val monetaryUtil: MonetaryUtil by KoinJavaComponent.inject(MonetaryUtil::class.java)
+    private val prefsUtil: PrefsUtil by KoinJavaComponent.inject(PrefsUtil::class.java)
     private var layoutType: LayoutType = LayoutType.ROW;
 
     private val diffCallBack = object : DiffUtil.ItemCallback<PubKeyModel>() {
@@ -87,16 +89,18 @@ class PubkeysAdapter : RecyclerView.Adapter<PubkeysAdapter.CollectionHolder>() {
 //    }
 
     override fun onBindViewHolder(holder: CollectionHolder, position: Int) {
-        val df = DecimalFormat("#")
-        df.minimumIntegerDigits = 1
-        df.minimumFractionDigits = 8
-        df.maximumFractionDigits = 8
-
-        val collection = mDiffer.currentList[position];
-        holder.title.text = collection.label
-        holder.balance.text = "${df.format(setBalance(position).div(1e8))} BTC"
+        val pub = mDiffer.currentList[position]
+        holder.title.text = pub.label
+        // The sweep collection chooser already masks this balance.
+        // This next step asks the same helper, so Street Mode is not
+        // undone by opening a pubkey.
+        holder.balance.text = StreetModeDisplay.formatBalance(
+            setBalance(position),
+            prefsUtil.balanceDisplayMode,
+            prefsUtil.streetMode == true,
+        )
         holder.view.setOnClickListener {
-            onClickListener(collection)
+            onClickListener(pub)
         }
     }
 

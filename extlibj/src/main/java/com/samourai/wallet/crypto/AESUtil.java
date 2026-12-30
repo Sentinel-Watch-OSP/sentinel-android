@@ -18,7 +18,10 @@ import javax.crypto.BadPaddingException;
 import javax.crypto.IllegalBlockSizeException;
 import javax.crypto.NoSuchPaddingException;
 import java.io.UnsupportedEncodingException;
+import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
@@ -100,8 +103,19 @@ public class AESUtil {
         byte[] out = new byte[len];
         System.arraycopy(buf, 0, out, 0, len);
 
-        // return string representation of decoded bytes
-        String result = new String(out, "UTF-8");
+        // Decode decrypted bytes strictly so invalid UTF-8 from a wrong-password
+        // padding collision fails instead of being replaced with U+FFFD, while
+        // legitimate backups containing literal U+FFFD still decode cleanly.
+        final String result;
+        try {
+            result = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(out))
+                    .toString();
+        } catch (CharacterCodingException e) {
+            throw new DecryptionException("Invalid UTF-8 in decrypted payload.");
+        }
         if (result.isEmpty()) {
             throw new DecryptionException("Decrypted string is empty.");
         }

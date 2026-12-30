@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/navToday"
+        android:icon="@drawable/tasks_ic_today"
+        android:title="@string/tasks_view_today" />
+    <item
+        android:id="@+id/navTomorrow"
+        android:icon="@drawable/tasks_ic_tomorrow"
+        android:title="@string/tasks_view_tomorrow" />
+    <item
+        android:id="@+id/navUpcoming"
+        android:icon="@drawable/tasks_ic_upcoming"
+        android:title="@string/tasks_view_upcoming" />
+    <item
+        android:id="@+id/navBacklog"
+        android:icon="@drawable/tasks_ic_backlog"
+        android:title="@string/tasks_view_backlog" />
+</menu>

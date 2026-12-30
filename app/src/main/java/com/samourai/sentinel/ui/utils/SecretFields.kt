@@ -27,7 +27,10 @@ import timber.log.Timber
  * Surrounding whitespace is trimmed; anything else is left for the screen's
  * own checks to judge.
  */
-fun TextInputLayout.enablePasteAction(edit: EditText) {
+fun TextInputLayout.enablePasteAction(
+    edit: EditText,
+    interceptClipboardText: ((String) -> Boolean)? = null,
+) {
     setStartIconOnClickListener {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val text = clipboard?.primaryClip
@@ -37,6 +40,11 @@ fun TextInputLayout.enablePasteAction(edit: EditText) {
             ?.toString()
             ?.trim()
         if (text.isNullOrEmpty()) return@setStartIconOnClickListener
+        // The import password field takes the clipboard text first, so a
+        // backup pasted with the icon reaches it whole, even when it is
+        // longer than the sensitive paste cap, and is moved to the backup
+        // box instead of being put in the field.
+        if (interceptClipboardText?.invoke(text) == true) return@setStartIconOnClickListener
         if (ImportLimits.exceedsSensitivePaste(text)) {
             Toast.makeText(
                 context,

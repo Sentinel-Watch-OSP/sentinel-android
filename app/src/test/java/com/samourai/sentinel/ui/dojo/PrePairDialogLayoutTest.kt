@@ -11,6 +11,8 @@ import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.FragmentActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.samourai.sentinel.R
+import com.samourai.sentinel.test.LiveActivities
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,6 +39,13 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class, qualifiers = "w360dp-h400dp-xxhdpi")
 class PrePairDialogLayoutTest {
 
+    private val activities = LiveActivities()
+
+    @After
+    fun closeActivities() {
+        activities.closeAll()
+    }
+
     private val code = "PM8TJUJHkfdjkb5g5XaJuvnC63rUz7LXHnVqsnCd17dhDRupn9gW3QrgJJdNNGxsR4LSe4kFBMwarLbJVRQur9ZQfY4rtTHWWgdjLeE1svskeNoCEoum"
 
     private fun fullBody(activity: FragmentActivity): View {
@@ -60,7 +69,7 @@ class PrePairDialogLayoutTest {
     }
 
     private fun activity(): FragmentActivity =
-        Robolectric.buildActivity(PrePairHostActivity::class.java).setup().get()
+        activities.track(Robolectric.buildActivity(PrePairHostActivity::class.java)).setup().get()
 
     private fun bottomOnScreen(dialog: AlertDialog, which: Int): Pair<Int, Int> {
         shadowOf(Looper.getMainLooper()).idle()

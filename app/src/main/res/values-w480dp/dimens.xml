@@ -1,0 +1,5 @@
+<resources>
+    <!-- Tx diagram connector strip: 64dp once available width is at
+         least 480dp (large phones in landscape, tablets). -->
+    <dimen name="tx_diagram_links_width">64dp</dimen>
+</resources>

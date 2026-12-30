@@ -71,7 +71,10 @@ class PairedExplorerOperatorTest {
         assertFalse(status.contains("R.string.Enabled"))
         assertFalse(status.contains("pairedExplorerOperator"))
         assertFalse(status.contains("truncateExplorerLabel"))
-        assertFalse(network.contains("network_dojo_detail"))
+        // The Dojo detail line is the shared "Tap to retry" affordance,
+        // not the explorer operator name.
+        assertTrue(status.contains("dojoStatusDetail"))
+        assertTrue(status.contains("NetworkRowRetry.bind"))
         val render = network.substringAfter("fun renderExplorerRow()")
             .substringBefore("private fun setTorConnectionState")
         assertTrue(render.contains("explorer_status_bound, state.hostLabel.orEmpty()"))
@@ -81,8 +84,9 @@ class PairedExplorerOperatorTest {
             "src/main/res/layout/activity_network.xml",
             "app/src/main/res/layout/activity_network.xml",
         )
-        assertFalse(layout.contains("network_dojo_detail"))
+        assertTrue(layout.contains("network_dojo_detail"))
         assertTrue(layout.contains("network_explorer_detail"))
+        assertTrue(layout.contains("network_tor_detail"))
     }
 
     private fun source(vararg relative: String): String {

@@ -2,13 +2,18 @@ package com.samourai.sentinel.data.repository
 
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
+import com.samourai.sentinel.core.access.AccessFactory
+import com.samourai.sentinel.core.access.PayloadLockedException
 import com.samourai.sentinel.data.PubKeyCollection
 import com.samourai.sentinel.data.db.PayloadReadException
 import com.samourai.sentinel.data.db.SentinelCollectionStore
+import com.samourai.sentinel.ui.dojo.gapprobe.FoundBeyondStore
 import com.samourai.sentinel.util.CollectionImportDecision
 import com.samourai.sentinel.util.applyCollectionImportPlan
 import com.samourai.sentinel.util.dataBaseScope
 import com.samourai.sentinel.util.planCollectionImport
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -59,6 +64,29 @@ class CollectionRepository {
      */
     private val writeMutex = Mutex()
 
+    /**
+     * Keys and derivation purposes last stored for each collection id.
+     * A later [update] compares against this, not against the live
+     * object: callers mutate that object in place before they call
+     * update, so the list no longer holds the previous paths.
+     */
+    private val registrationPaths = HashMap<String, List<Pair<String, Int>>>()
+
+    /**
+     * #787: a payload write was refused because the idle lock had paused
+     * the session. The in-memory list is still the one to persist, after
+     * a fresh unlock. Never written as an empty stand-in.
+     */
+    @Volatile
+    private var persistAfterUnlock = false
+
+    internal fun flushDeferredPersist() {
+        if (!persistAfterUnlock) return
+        if (AccessFactory.getInstance(null).payloadSession.isPaused) return
+        persistAfterUnlock = false
+        sync()
+    }
+
     private val sentinelCollectionStore: SentinelCollectionStore by inject(SentinelCollectionStore::class.java)
 
     /**
@@ -73,15 +101,22 @@ class CollectionRepository {
             pubKeyCollections.mapTo(ArrayList()) { it.copy(pubs = ArrayList(it.pubs)) }
         }
 
-    fun addNew(pubKeyCollection: PubKeyCollection) {
+    /**
+     * Adds [pubKeyCollection] and schedules the payload write. The
+     * result completes true once that write has landed on disk, and
+     * false if it was skipped or failed (see [sync]).
+     */
+    fun addNew(pubKeyCollection: PubKeyCollection): Deferred<Boolean> {
         // #89: mutators now hold the same monitor the readers lock on. The
         // previous bare add/delete/update raced xpubVotes' synchronized read
         // and every bare external reader (CME on the backup-import path).
         synchronized(pubKeyCollections) {
             pubKeyCollection.id = UUID.randomUUID().toString()
             pubKeyCollections.add(pubKeyCollection)
+            rememberRegistrationPaths(pubKeyCollection)
         }
-        this.sync()
+        dropFailedPathRegistrations()
+        return this.sync()
     }
 
     /**
@@ -103,6 +138,9 @@ class CollectionRepository {
         decisions: Map<Int, CollectionImportDecision> = emptyMap(),
     ) {
         withContext(Dispatchers.IO) {
+            if (AccessFactory.getInstance(null).payloadSession.isPaused) {
+                throw PayloadLockedException()
+            }
             writeMutex.withLock {
                 synchronized(pubKeyCollections) {
                     if (!isPayloadUsable) {
@@ -118,27 +156,65 @@ class CollectionRepository {
                     sentinelCollectionStore.getCollectionStore().write(next)
                     pubKeyCollections.clear()
                     pubKeyCollections.addAll(next)
+                    rebuildRegistrationPaths()
+                    pruneFoundAddresses(next)
                 }
             }
         }
+        dropFailedPathRegistrations()
         this.emit()
     }
 
     fun delete(index: Int) {
         synchronized(pubKeyCollections) {
             if (index < 0 || index >= pubKeyCollections.size) return
-            pubKeyCollections.removeAt(index)
+            val removed = pubKeyCollections.removeAt(index)
+            registrationPaths.remove(removed.id)
+        }
+        dropFailedPathRegistrations()
+        this.sync()
+    }
+
+    /**
+     * #444: reorders the collection at [fromIndex] to [toIndex] (drag).
+     * Same monitor + sync discipline as delete(): the ArrayList order IS
+     * the persisted order - the whole list serializes into the one
+     * payload - so a reorder persists by construction and backup/restore
+     * carries it. No payload schema, no migration. Bounds-checked like
+     * delete(); a no-op move never writes.
+     */
+    fun move(fromIndex: Int, toIndex: Int) {
+        synchronized(pubKeyCollections) {
+            if (fromIndex == toIndex) return
+            if (fromIndex < 0 || fromIndex >= pubKeyCollections.size) return
+            if (toIndex < 0 || toIndex >= pubKeyCollections.size) return
+            pubKeyCollections.add(toIndex, pubKeyCollections.removeAt(fromIndex))
         }
         this.sync()
     }
 
-    fun update(pubKeyCollection: PubKeyCollection, index: Int) {
-        synchronized(pubKeyCollections) {
-            if (index < 0 || index >= pubKeyCollections.size) return
+    /**
+     * Replaces the collection at [index]. Returns null when the index is
+     * out of range and nothing changed; otherwise the outcome of the
+     * payload write, as for [addNew].
+     */
+    fun update(pubKeyCollection: PubKeyCollection, index: Int): Deferred<Boolean>? {
+        val pathsChanged = synchronized(pubKeyCollections) {
+            if (index < 0 || index >= pubKeyCollections.size) return null
+            val existingId = pubKeyCollections[index].id
+            val changed = registrationPathsChanged(existingId, pubKeyCollection)
             pubKeyCollections[index] = pubKeyCollection
             pubKeyCollections[index].updateBalance()
+            if (existingId.isNotEmpty() && existingId != pubKeyCollections[index].id) {
+                registrationPaths.remove(existingId)
+            }
+            rememberRegistrationPaths(pubKeyCollections[index])
+            changed
         }
-        this.sync()
+        // Balance and lastRefreshed writes must not drop an in-flight
+        // registration. A real key or purpose change still does.
+        if (pathsChanged) dropFailedPathRegistrations()
+        return this.sync()
     }
 
 
@@ -178,23 +254,66 @@ class CollectionRepository {
             snapshot = ArrayList(pubKeyCollections.map { it.copy(pubs = ArrayList(it.pubs)) })
         }
         withContext(Dispatchers.IO) {
-            writeMutex.withLock {
-                sentinelCollectionStore.getCollectionStore().write(snapshot)
+            if (AccessFactory.getInstance(null).payloadSession.isPaused) {
+                persistAfterUnlock = true
+                return@withContext
             }
+            try {
+                writeMutex.withLock {
+                    sentinelCollectionStore.getCollectionStore().write(snapshot)
+                }
+            } catch (e: PayloadLockedException) {
+                persistAfterUnlock = true
+                return@withContext
+            }
+            pruneFoundAddresses(snapshot)
         }
         this.emit()
     }
 
     /**
+     * Gap probe: after a collections write, the stored found addresses
+     * follow the list just written. A deleted collection's entries go,
+     * and so do the entries of a key removed from a collection. Only
+     * called after a write that landed, so never against a list that
+     * was not read. A found payload that can't be read is left alone.
+     */
+    private fun pruneFoundAddresses(written: List<PubKeyCollection>) {
+        try {
+            FoundBeyondStore.shared.pruneTo(written)
+        } catch (e: Exception) {
+            Timber.e("found-beyond prune %s", e.javaClass.simpleName)
+        }
+    }
+
+    /**
      * write changes to the db
      * sync needs to be called after changing collection (edit,delete,add)
+     *
+     * The write is not awaited here. The result completes true once the
+     * snapshot is on disk, and false when the write was suppressed
+     * because the payload is not usable, when it threw, or when the
+     * coroutine never ran. Callers that only need the write queued can
+     * ignore it.
      */
-    fun sync() {
-        dataBaseScope.launch(Dispatchers.IO) {
+    fun sync(): Deferred<Boolean> {
+        val written = CompletableDeferred<Boolean>()
+        if (AccessFactory.getInstance(null).payloadSession.isPaused) {
+            persistAfterUnlock = true
+            written.complete(false)
+            return written
+        }
+        val job = dataBaseScope.launch(Dispatchers.IO) {
             // Check at write time: usability can flip between the call
             // and this coroutine's dispatch.
+            if (AccessFactory.getInstance(null).payloadSession.isPaused) {
+                persistAfterUnlock = true
+                written.complete(false)
+                return@launch
+            }
             if (!isPayloadUsable) {
                 Timber.w("sync() suppressed: payload is not in a known-good state")
+                written.complete(false)
                 emit()
                 return@launch
             }
@@ -212,12 +331,23 @@ class CollectionRepository {
                 }
                 try {
                     sentinelCollectionStore.getCollectionStore().write(snapshot)
+                    pruneFoundAddresses(snapshot)
+                    written.complete(true)
+                } catch (e: PayloadLockedException) {
+                    // The idle lock won the race. Keep the in-memory list
+                    // and write it after unlock. Not a damaged payload.
+                    persistAfterUnlock = true
+                    written.complete(false)
                 } catch (e: Exception) {
                     Timber.e(e, "Failed to persist collections")
+                    written.complete(false)
                 }
             }
             this@CollectionRepository.emit()
         }
+        // A cancelled or failed launch never reaches the branches above.
+        job.invokeOnCompletion { written.complete(false) }
+        return written
     }
 
     /**
@@ -240,9 +370,14 @@ class CollectionRepository {
                 if (readValue != null) {
                     pubKeyCollections.addAll(readValue.distinctBy { it.id })
                 }
+                rebuildRegistrationPaths()
             }
             isPayloadUsable = true
             readFailure.postValue(null)
+        } catch (e: PayloadLockedException) {
+            // Locked, not damaged. Leave the list and the usable flag
+            // alone so a later sync cannot persist an empty wallet.
+            throw e
         } catch (e: PayloadReadException) {
             // Leave pubKeyCollections untouched and block writes so we do not
             // overwrite recoverable data.
@@ -266,22 +401,29 @@ class CollectionRepository {
         collectionsLiveData.postValue(array)
     }
 
-    fun update(pubKeyCollection: PubKeyCollection) {
+    /**
+     * Replaces [pubKeyCollection] where it is held. Returns null when it
+     * is no longer in the repository, so nothing changed and nothing is
+     * written; otherwise the outcome of the payload write, as for [addNew].
+     */
+    fun update(pubKeyCollection: PubKeyCollection): Deferred<Boolean>? {
         // #89: contains/indexOf raced mutators between the two scans; resolve
         // the index under one lock acquisition instead.
         val index = synchronized(pubKeyCollections) {
             val idx = this.pubKeyCollections.indexOf(pubKeyCollection)
             if (idx == -1) null else idx
         }
-        if (index != null) this.update(pubKeyCollection, index)
+        return if (index != null) this.update(pubKeyCollection, index) else null
     }
 
-    suspend fun remove(id: String) = withContext(Dispatchers.IO) {
+    suspend fun remove(id: String): Unit = withContext(Dispatchers.IO) {
         // #89: find/remove raced readers; mutation now under the monitor.
         synchronized(pubKeyCollections) {
             val item = pubKeyCollections.find { it.id == id }
             pubKeyCollections.remove(item)
+            if (item != null) registrationPaths.remove(item.id)
         }
+        dropFailedPathRegistrations()
         sync()
     }
 
@@ -292,10 +434,43 @@ class CollectionRepository {
     fun reset() {
         synchronized(pubKeyCollections) {
             this.pubKeyCollections.clear()
+            registrationPaths.clear()
         }
+        dropFailedPathRegistrations()
         // An intentional reset must be allowed to persist even if a prior read failed.
         isPayloadUsable = true
         this.sync()
+    }
+
+    /** A key or purpose change means the failed-path set may name keys that are gone. */
+    private fun dropFailedPathRegistrations() {
+        com.samourai.sentinel.ui.settings.KeyRegistrationBurst.discardFailedPaths()
+    }
+
+    /** Pub key plus BIP purpose. Balance, labels, and indexes are not part of it. */
+    private fun pathSignature(collection: PubKeyCollection): List<Pair<String, Int>> =
+        collection.pubs
+            .map { it.pubKey to it.getPurpose() }
+            .sortedWith(compareBy({ it.first }, { it.second }))
+
+    private fun rememberRegistrationPaths(collection: PubKeyCollection) {
+        if (collection.id.isEmpty()) return
+        registrationPaths[collection.id] = pathSignature(collection)
+    }
+
+    private fun rebuildRegistrationPaths() {
+        registrationPaths.clear()
+        pubKeyCollections.forEach { rememberRegistrationPaths(it) }
+    }
+
+    /**
+     * True when [incoming] does not have the keys and purposes we last
+     * stored for [existingId]. No stored baseline counts as a change, so
+     * a key edit cannot hide behind a missing snapshot.
+     */
+    private fun registrationPathsChanged(existingId: String, incoming: PubKeyCollection): Boolean {
+        val before = if (existingId.isEmpty()) null else registrationPaths[existingId]
+        return before != pathSignature(incoming)
     }
 
 }

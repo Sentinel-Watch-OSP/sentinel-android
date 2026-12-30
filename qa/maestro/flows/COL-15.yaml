@@ -5,21 +5,85 @@ tags:
 - p2
 - collection
 properties:
-  plan: 'COL-15: View Master Fingerprint shows an 8-hex fingerprint'
+  plan: 'COL-15: View Master Fingerprint: bare xpub has an empty editable field; Ashigaru-imported keys show an 8-hex fingerprint'
   expect: pass
-  known: Throwaway keys are made with depth-3 parent fingerprints, so the value itself is not checked
 ---
 - runFlow: ../subflows/ensure_test_collection.yaml
 - tapOn: { id: "rvItemCollectionTitle", text: "MaestroT" }
 - extendedWaitUntil: { visible: { id: "collection_details_transaction_edit_option" }, timeout: 30000 }
 - tapOn: { id: "collection_details_transaction_edit_option" }
 - extendedWaitUntil: { visible: { id: "collectionEdiText", text: "MaestroT" }, timeout: 20000 }
-- tapOn: { id: "moreButton", rightOf: { text: "KeyA" }, label: "key menu for KeyA" }
+- tapOn:
+    id: "moreButton"
+    childOf:
+      id: "constraintLayoutRv"
+      containsDescendants: [ { id: "pubKeyItemLabel", text: "KeyA" } ]
+    label: "key menu for KeyA"
 - waitForAnimationToEnd: { timeout: 3000 }
 - tapOn: "View Master Fingerprint"
 - extendedWaitUntil: { visible: { text: "Master Fingerprint" }, timeout: 10000 }
 - runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: COL-15-fingerprint, optional: true } } ] }
-- assertVisible: { text: "[0-9a-fA-F]{8}" }
+# MaestroT KeyA is a bare vpub paste: it does not carry the master fingerprint
+# (only its parent's), so an empty, editable field is correct app behavior.
+- assertVisible:
+    id: "bottomSheetInputField"
+    text: ""
+    enabled: true
+    label: "Bare xpub: Fingerprint field is empty and editable"
+- assertNotVisible:
+    id: "bottomSheetInputField"
+    text: "[0-9a-fA-F]{8}"
+    label: "Bare xpub: no 8-hex fingerprint in the field"
+- assertVisible: "SAVE"
+- assertVisible:
+    text: "Not included in this xpub, enter it from your signer"
+    label: "Bare-xpub hint is shown"
+- tapOn: { id: "bottomSheetInputField" }
+- inputText: "a"
+- assertNotVisible:
+    text: "Not included in this xpub, enter it from your signer"
+    label: "#625: hint hides once the field has text"
+- eraseText: 4
+- assertVisible:
+    text: "Not included in this xpub, enter it from your signer"
+    label: "#625: hint returns when the field is blank again"
+# Close the soft keyboard (if shown), then the sheet if it is still open.
+# Not hideKeyboard: on Android it can send Back itself.
+- back
+- runFlow:
+    when: { visible: { text: "Master Fingerprint" } }
+    commands:
+      - back
+- back
+- runFlow: ../subflows/home_basic.yaml
+# Fixture My Wallet is an Ashigaru pairing import (TEST_PLAN; PairingPayloadImport
+# stores watch-only[0] as fingerPrint on every imported key).
+- runFlow:
+    file: ../subflows/open_collection.yaml
+    env: { COLLECTION: "My Wallet" }
+- tapOn: { id: "collection_details_transaction_edit_option" }
+- extendedWaitUntil: { visible: { id: "collectionEdiText" }, timeout: 20000 }
+- tapOn:
+    id: "moreButton"
+    childOf:
+      id: "constraintLayoutRv"
+      containsDescendants: [ { id: "pubKeyItemLabel", text: "Deposit" }, { id: "pubKeyType", text: "BIP84" } ]
+    label: "key menu for Deposit BIP84"
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "View Master Fingerprint"
+- extendedWaitUntil: { visible: { text: "Master Fingerprint" }, timeout: 10000 }
+- runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: COL-15-imported-fingerprint, optional: true } } ] }
+- assertVisible:
+    id: "bottomSheetInputField"
+    text: "[0-9a-fA-F]{8}"
+    label: "Ashigaru-imported key shows an 8-hex fingerprint"
+- assertNotVisible:
+    text: "Not included in this xpub, enter it from your signer"
+    label: "#625: no hint on a read-only (wallet-imported) key"
 - back
 - back
+- runFlow:
+    when: { visible: { text: "(?i).*discard.*|.*unsaved.*" } }
+    commands:
+      - tapOn: { text: "(?i)discard|no" }
 - runFlow: ../subflows/home_basic.yaml

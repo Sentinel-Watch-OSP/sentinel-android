@@ -111,6 +111,7 @@
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/broadCastTransactionBtn"
+        android:filterTouchesWhenObscured="true"
         android:layout_width="0dp"
         android:layout_height="58dp"
         android:layout_marginBottom="8dp"

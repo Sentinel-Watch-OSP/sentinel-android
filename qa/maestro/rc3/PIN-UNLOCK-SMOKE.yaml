@@ -1,0 +1,16 @@
+# Ad-hoc: lock and unlock with the Maestro-native visible-pad tap (no helper dump).
+appId: ${APP_ID}
+name: PIN-UNLOCK-SMOKE
+tags: [p0, pin]
+---
+- runFlow: ../subflows/home.yaml
+- runFlow: ../subflows/lock.yaml
+- assertVisible:
+    id: "lockScreenText"
+- takeScreenshot: PIN-UNLOCK-SMOKE-locked
+- runFlow: ../subflows/unlock.yaml
+- extendedWaitUntil:
+    visible: { id: "fab" }
+    timeout: 30000
+    label: "Unlocked Home after Maestro-native PIN entry"
+- takeScreenshot: PIN-UNLOCK-SMOKE-home

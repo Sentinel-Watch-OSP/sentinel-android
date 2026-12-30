@@ -32,16 +32,18 @@ package com.samourai.sentinel.data.whirlpool
  *  - OP_RETURN on TX0 is tri-state: confirmed when the source
  *    supplies scriptpubkeys, skipped (documented) when it does not.
  *    The app Tx model carries no scripts today.
- *  - TX0 is a deposit-account or badbank-account input and a
- *    premix-account output. Toxic change recycled from badbank funds
- *    a Tx0 the same way a deposit input does. Mixed deposit and
- *    badbank inputs count. Badbank change corroborates; it is not
- *    required. Dojo may omit that partial, and a Tx0 may have no
- *    toxic change. Without the badbank output, every premix output
- *    must sit in one shared pool window, [denomination, denomination
- *    + premix miner-fee allowance], for either the 0.025 or the
- *    0.25 BTC pool. Mixing the two windows, or landing outside
- *    both, is not labeled.
+ *  - TX0 is a deposit-account, badbank-account, or postmix-account
+ *    input and a premix-account output. Toxic change recycled from
+ *    badbank funds, or mixed postmix coins spent into a new pool,
+ *    fund a Tx0 the same way a deposit input does. Mixed deposit,
+ *    badbank, and postmix inputs count. Badbank change corroborates;
+ *    it is not required. Dojo may omit that partial, and a Tx0 may
+ *    have no toxic change. Postmix change (leftover postmix funds)
+ *    likewise does not block classification. Without the badbank
+ *    output, every premix output must sit in one shared pool window,
+ *    [denomination, denomination + premix miner-fee allowance], for
+ *    either the 0.025 or the 0.25 BTC pool. Mixing the two windows,
+ *    or landing outside both, is not labeled.
  */
 object WhirlpoolDetector {
 
@@ -60,13 +62,14 @@ object WhirlpoolDetector {
         val postmixOut = config.postmixAccount in outAccounts
         val badbankOut = config.badbankAccount in outAccounts
 
-        // --- TX0: deposit or badbank input + premix output. Mixed
-        // inputs count. Badbank change corroborates but is not
-        // required (missing Dojo partial, or no toxic change).
-        // Without it, every premix output must share one pool
+        // --- TX0: deposit, badbank, or postmix input + premix
+        // output. Mixed inputs count. Badbank change corroborates
+        // but is not required (missing Dojo partial, or no toxic
+        // change). Postmix change also does not block. Without a
+        // badbank output, every premix output must share one pool
         // window. Uniform premix outputs + OP_RETURN (when scripts
         // exist) raise to L2.
-        if ((depositIn || badbankIn) && premixOut &&
+        if ((depositIn || badbankIn || postmixIn) && premixOut &&
             (badbankOut || premixOutputsInPoolWindow(view, config))
         ) {
             val uniform = uniformPremixOutputs(view, config)

@@ -14,6 +14,10 @@ properties:
     file: ../subflows/open_collection.yaml
     env: { COLLECTION: "My Wallet" }
 - tapOn: { id: "bottom_nav_send" }
+- scrollUntilVisible:
+    element: { id: "composeBtn" }
+    direction: DOWN
+    timeout: 30000
 - extendedWaitUntil: { visible: { id: "composeBtn" }, timeout: 30000 }
 - extendedWaitUntil:
     visible: { id: "totalBTC", text: "[0-9.]+ BTC" }
@@ -24,13 +28,72 @@ properties:
 - tapOn: { id: "btcEditText" }
 - eraseText: 20
 - inputText: "0.001"
+# Default label is Normal (feeMed), not Low. Move the slider to the left end first.
+# Dismiss the amount keyboard so it does not cover the slider or overlap COMPOSE.
+- hideKeyboard
+- waitForAnimationToEnd: { timeout: 2000 }
+- scrollUntilVisible:
+    element: { id: "feeSlider" }
+    direction: DOWN
+    timeout: 30000
+- runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: SEND-10-before-left, optional: true } } ] }
+# Helper /swipe/along uses uiautomator dump, which conflicts with Maestro's UiAutomation.
+- swipe:
+    from:
+      id: "feeSlider"
+    direction: LEFT
+    duration: 1500
+    label: "Swipe feeSlider left along the slider (Maestro-resolved bounds)"
+- runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: SEND-10-after-left, optional: true } } ] }
+- runFlow:
+    when:
+      visible: { text: "Coin control" }
+    commands:
+      - runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: SEND-10-left-coin-control-opened, optional: true } } ] }
+      - back
+      - evalScript:
+          script: "throw new Error('Coin control sheet opened from the fee slider swipe — the stroke hit Choose coins, not the slider')"
+          label: "Fail: Coin control opened from the left swipe"
+- assertNotVisible:
+    id: "coinPickerRow"
+    label: "Coin control sheet did not open from the left swipe"
+- waitForAnimationToEnd: { timeout: 3000 }
 - assertVisible: { id: "selectedFeeRateLayman", text: "Low" }
 - assertVisible: { id: "selectedFeeRate", text: "[0-9.]+ sat/vB" }
+- scrollUntilVisible:
+    element: { id: "totalMinerFee" }
+    direction: DOWN
+    timeout: 30000
+- extendedWaitUntil: { visible: { id: "totalMinerFee", text: "[0-9.]+ BTC" }, timeout: 30000 }
 - copyTextFrom: { id: "totalMinerFee" }
 - evalScript: { script: "${output.f1 = maestro.copiedText}", label: "fee at Low" }
-- swipe: { start: "10%, 43%", end: "75%, 43%", duration: 1500 }
+- runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: SEND-10-before-right, optional: true } } ] }
+# Helper /swipe/along uses uiautomator dump, which conflicts with Maestro's UiAutomation.
+- swipe:
+    from:
+      id: "feeSlider"
+    direction: RIGHT
+    duration: 1500
+    label: "Swipe feeSlider right along the slider (Maestro-resolved bounds)"
+- runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: SEND-10-after-right, optional: true } } ] }
+- runFlow:
+    when:
+      visible: { text: "Coin control" }
+    commands:
+      - runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: SEND-10-right-coin-control-opened, optional: true } } ] }
+      - back
+      - evalScript:
+          script: "throw new Error('Coin control sheet opened from the fee slider swipe — the stroke hit Choose coins, not the slider')"
+          label: "Fail: Coin control opened from the right swipe"
+- assertNotVisible:
+    id: "coinPickerRow"
+    label: "Coin control sheet did not open from the right swipe"
 - waitForAnimationToEnd: { timeout: 3000 }
 - runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: SEND-10-max, optional: true } } ] }
 - assertNotVisible: { id: "selectedFeeRateLayman", text: "Low", label: "Label moved off Low" }
+- scrollUntilVisible:
+    element: { id: "totalMinerFee" }
+    direction: DOWN
+    timeout: 30000
 - assertVisible: { id: "totalMinerFee", text: "[0-9.]+ BTC" }
 - back

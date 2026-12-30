@@ -12,6 +12,7 @@ import com.samourai.sentinel.R
 import com.samourai.sentinel.api.ApiService
 import com.samourai.sentinel.data.db.SentinelCollectionStore
 import com.samourai.sentinel.data.repository.CollectionRepository
+import com.samourai.sentinel.test.LiveActivities
 import com.samourai.sentinel.tor.EnumTorState
 import com.samourai.sentinel.tor.SentinelTorManager
 import com.samourai.sentinel.tor.TorState
@@ -48,9 +49,22 @@ import org.robolectric.shadows.ShadowDialog
 @Config(sdk = [34])
 class DontPairBackToListTest {
 
+    private val activities = LiveActivities()
+
     private lateinit var prefs: PrefsUtil
     private val owner = ThrowawayPayNym(51)
-    private val urlA = "http://" + "a".repeat(56) + ".onion/test/v2"
+
+    /**
+     * #783: a checksummed v3 onion label (version byte 3, SHA3-256
+     * checksum, fixed test-only pubkey), so [setUp]'s custom directory
+     * address validates and the refusal path engages. The old
+     * "d".repeat(56) label was BAD_ONION, effectiveBaseUrl silently
+     * fell back to the default directory, expectedCode returned the
+     * built-in code, and connectTorThenFetch() ran a second directory
+     * load (and a real fetch) behind the test's back.
+     */
+    private val throwawayOnion =
+        "http://aebagbafaydqqcikbmga2dqpcaireeyuculbogazdinryhi6d4qcmeqd.onion/test"
 
     @Before
     fun setUp() {
@@ -61,8 +75,9 @@ class DontPairBackToListTest {
         prefs.testnet = true
         // A custom directory saved without its operator code is refused
         // before anything is requested: the list opens with no fetch and
-        // no Tor start, which keeps this test off the network.
-        prefs.dojoBayUrl = "http://" + "d".repeat(56) + ".onion/"
+        // no Tor start, which keeps this test off the network. The label
+        // is a real v3 shape (see throwawayOnion), so it validates.
+        prefs.dojoBayUrl = "$throwawayOnion/"
         prefs.dojoBayPinnedCode = null
         startKoin {
             androidContext(app)
@@ -81,7 +96,11 @@ class DontPairBackToListTest {
 
     @After
     fun tearDown() {
-        GlobalContext.getOrNull()?.let { stopKoin() }
+        try {
+            activities.closeAll()
+        } finally {
+            GlobalContext.getOrNull()?.let { stopKoin() }
+        }
     }
 
     private fun setTorReady() {
@@ -92,6 +111,25 @@ class DontPairBackToListTest {
     }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    /**
+     * #783: idle() runs one pass of posted runnables. A runnable that
+     * posts another one (fragment transactions, show() flushing
+     * deferred lifecycle work) needs more than one pass, and a second
+     * loadCacheThenFetch left over from an earlier show() used to
+     * tick directoryLoads after the assertion had read it. Drain the
+     * looper until it stays idle, then let the caller assert on the
+     * settled count.
+     */
+    private fun settle() {
+        val shadow = shadowOf(Looper.getMainLooper())
+        var drained = 0
+        while (!shadow.isIdle && drained < 100) {
+            shadow.idle()
+            drained++
+        }
+        assertTrue("main looper did not settle after $drained passes", shadow.isIdle)
+    }
 
     private fun listing(): CheckedDojo {
         val node = CommunityDojoNode(
@@ -117,7 +155,7 @@ class DontPairBackToListTest {
     }
 
     private fun openList(): Pair<DojoConfigureBottomSheet, CommunityDojoListBottomSheet> {
-        val controller = Robolectric.buildActivity(AppCompatActivity::class.java)
+        val controller = activities.track(Robolectric.buildActivity(AppCompatActivity::class.java))
         controller.get().setTheme(R.style.AppThemeV3)
         val activity = controller.setup().get()
         val sheet = DojoConfigureBottomSheet.newInstance("dont_pair_test")
@@ -146,7 +184,6 @@ class DontPairBackToListTest {
     fun `DON'T PAIR closes only the dialog and leaves the same list open with nothing saved`() {
         val (sheet, list) = openList()
         val listView = list.requireView()
-        val loadsBefore = list.directoryLoads
 
         pick(list, listing())
         prePairDialog().getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
@@ -154,15 +191,34 @@ class DontPairBackToListTest {
 
         // The configure sheet and the list are still up, the list is the
         // same fragment with the same view, and it did not load again.
+        settle()
         assertTrue(sheet.isAdded && sheet.dialog?.isShowing == true)
         assertSame(list, sheet.childFragmentManager.findFragmentByTag(DojoConfigureBottomSheet.COMMUNITY_DOJO_LIST_TAG))
         assertTrue(list.isAdded && list.dialog?.isShowing == true)
         assertSame(listView, list.requireView())
-        assertEquals(loadsBefore, list.directoryLoads)
+        // #783: a fresh open with no operator code performs exactly one
+        // directory load (loadCacheThenFetch; refusedWithoutCode stops
+        // the fetch before connectTorThenFetch). The count is read only
+        // after the looper is drained, so a runnable left over from a
+        // previous step can neither land a second load before the
+        // assertion nor after it.
+        assertEquals(1, list.directoryLoads)
         // Back on the first page, not the camera.
         assertEquals(0, sheet.requireView().findViewById<ViewPager2>(R.id.pager).currentItem)
         assertNothingSaved()
     }
+
+    @Test
+    fun `a fresh open performs exactly one directory load`() {
+        // #783: pins the load count so the test above cannot pass by
+        // accident on a double load. Same refusal path as every test
+        // here (custom address, no operator code): one cache load, no
+        // fetch, no Tor start.
+        val (_, list) = openList()
+        settle()
+        assertEquals(1, list.directoryLoads)
+    }
+
 
     @Test
     fun `picking again after DON'T PAIR opens a fresh pre-pair dialog`() {

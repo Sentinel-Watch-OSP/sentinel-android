@@ -1,0 +1,47 @@
+# Ad-hoc: Home pull-to-refresh, then A0 Send, record whether the unconfirmed
+# live deposit (1e6 sats to A0/0/1) is in the available total. Against #612:
+# Send does not poll; a sync (Home refresh, or websocket fetchFromServer)
+# writes UTXO rows including unconfirmed, and the Room observer redraws the figure.
+appId: ${APP_ID}
+name: SENDMAX-ARRIVING-REFRESH
+tags: [p0, send, sendmax, rc3]
+---
+- runFlow: ../subflows/home.yaml
+- runFlow: ../subflows/wait_sync_idle.yaml
+- swipe:
+    start: "50%, 35%"
+    end: "50%, 85%"
+    duration: 800
+- extendedWaitUntil:
+    visible:
+      id: "syncStatusText"
+      text: "(Syncing.*|Updated just now|Connecting via Tor.*)"
+    timeout: 30000
+    label: "Sync banner appears after the pull"
+- takeScreenshot: SENDMAX-ARRIVING-REFRESH-syncing
+- extendedWaitUntil:
+    notVisible:
+      id: "syncStatusText"
+      text: "(Syncing.*|Connecting via Tor.*)"
+    timeout: 240000
+- takeScreenshot: SENDMAX-ARRIVING-REFRESH-home
+- runFlow:
+    file: ../subflows/open_collection.yaml
+    env: { COLLECTION: "A0" }
+- tapOn: { id: "bottom_nav_send" }
+- scrollUntilVisible:
+    element: { id: "composeBtn" }
+    direction: DOWN
+    timeout: 30000
+- extendedWaitUntil: { visible: { id: "composeBtn" }, timeout: 30000 }
+- extendedWaitUntil:
+    visible: { id: "totalBTC", text: "[0-9.]+ BTC" }
+    timeout: 60000
+- copyTextFrom: { id: "totalBTC" }
+- evalScript:
+    script: "${output.afterSats = Math.round(parseFloat(String(maestro.copiedText).replace(/[^0-9.]/g,''))*1e8)}"
+    label: "A0 total after Home refresh (unconfirmed deposit still in mempool)"
+- takeScreenshot: SENDMAX-ARRIVING-REFRESH-send
+- assertTrue:
+    condition: ${output.afterSats >= 30000000}
+    label: "A0 total includes the 1e6-sat unconfirmed deposit (0.30 BTC)"

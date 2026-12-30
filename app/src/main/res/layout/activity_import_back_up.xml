@@ -37,10 +37,41 @@
             android:layout_height="match_parent"
             android:padding="6dp">
 
-            <TextView
-                android:id="@+id/importPayloadTextView"
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/importPayloadTextView"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="@string/import_backup_placeholder"
+                    android:textColorHint="@color/md_grey_400" />
+
+                <TextView
+                    android:id="@+id/importPayloadDetails"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:fontFamily="monospace"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/importPayloadDetailsToggle"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:minHeight="0dp"
+                    android:minWidth="0dp"
+                    android:paddingLeft="0dp"
+                    android:paddingRight="0dp"
+                    android:text="@string/import_backup_details_show"
+                    android:textAllCaps="false"
+                    android:visibility="gone" />
+            </LinearLayout>
         </ScrollView>
     </androidx.cardview.widget.CardView>
 
@@ -114,6 +145,7 @@
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/importStartBtn"
+        android:filterTouchesWhenObscured="true"
         android:layout_width="match_parent"
         android:layout_height="64dp"
         android:layout_marginStart="16dp"
@@ -179,7 +211,7 @@
         app:endIconDrawable="@drawable/ic_visibility_24"
         app:endIconMode="custom"
         app:hintTextColor="@color/md_grey_100"
-        app:startIconContentDescription="@string/pairing_password_paste"
+        app:startIconContentDescription="@string/import_password_paste"
         app:startIconDrawable="@drawable/ic_content_paste_24px"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -188,6 +220,7 @@
         <!-- #282: revealable, no suggestions/autocorrect, not saved to autofill. -->
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/importPasswordInput"
+            android:saveEnabled="false"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:fontFamily="monospace"

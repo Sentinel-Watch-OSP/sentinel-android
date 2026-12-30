@@ -55,7 +55,8 @@ class ExplorerProbeCoordinatorTest {
             val health = coord.health(request)
             assertEquals(ExplorerHealth.UNCONFIRMED, health.health)
             assertFalse(explorerOperatorVisible(health.health, "SG Directory Dojo"))
-            assertEquals("Tap to retry", explorerDetailText(health.health, "SG Directory Dojo"))
+            assertFalse(coord.showRetry(request))
+            assertNull(explorerDetailText(health.health, "SG Directory Dojo", showRetry = false))
             val kept = lines.map { it.substringAfter(" ") }.filter {
                 releaseKeepsExplorerProbe(android.util.Log.INFO, ExplorerProbeLog.TAG, it, null)
             }
@@ -135,9 +136,19 @@ class ExplorerProbeCoordinatorTest {
             coord.refresh(request)
             runCurrent()
             assertEquals(1, calls.size)
+            // Within the grace window the "Tap to retry" control is hidden,
+            // so a tap does not start another probe.
             coord.retry(request)
             runCurrent()
-            assertEquals(2, calls.size)
+            assertEquals(1, calls.size)
+            release.complete(ProbeResult.Unreachable)
+            runCurrent()
+            assertEquals(ExplorerHealth.UNREACHABLE, coord.health(request).health)
+            val afterFailure = calls.size
+            release = CompletableDeferred()
+            coord.retry(request)
+            runCurrent()
+            assertEquals(afterFailure + 1, calls.size)
             release.complete(ProbeResult.Reachable)
             runCurrent()
             val afterGreen = calls.size
@@ -236,7 +247,8 @@ class ExplorerProbeCoordinatorTest {
         assertEquals(ExplorerProbeOutcome.UNREACHABLE, coord.outcome)
         assertEquals(ExplorerHealth.UNREACHABLE, coord.health(request).health)
         assertFalse(explorerOperatorVisible(coord.health(request).health, "SG Directory Dojo"))
-        assertEquals("Tap to retry", explorerDetailText(coord.health(request).health, "SG Directory Dojo"))
+        assertTrue(coord.showRetry(request))
+        assertEquals("Tap to retry", explorerDetailText(coord.health(request).health, "SG Directory Dojo", showRetry = true))
         coord.retry(request)
         runCurrent()
         assertEquals(2, calls)
@@ -251,7 +263,8 @@ class ExplorerProbeCoordinatorTest {
         val timeout = finished { _, _ -> ProbeResult.unconfirmed("SocketTimeoutException") }
         assertEquals(ExplorerProbeOutcome.UNCONFIRMED, timeout.outcome)
         assertEquals(ExplorerHealth.UNCONFIRMED, timeout.health(ready("127.0.0.1:9050", 1)).health)
-        assertEquals("Tap to retry", explorerDetailText(ExplorerHealth.UNCONFIRMED, "SG Directory Dojo"))
+        assertEquals("Tap to retry", explorerDetailText(ExplorerHealth.UNCONFIRMED, "SG Directory Dojo", showRetry = true))
+        assertNull(explorerDetailText(ExplorerHealth.UNCONFIRMED, "SG Directory Dojo", showRetry = false))
 
         val refused = finished { _, _ -> ProbeResult.unreachable("ConnectException") }
         assertEquals(ExplorerProbeOutcome.UNREACHABLE, refused.outcome)
@@ -487,14 +500,22 @@ class ExplorerProbeCoordinatorTest {
             endpoint,
         )
         var greenCalls = 0
+        val greenGate = CompletableDeferred<ProbeResult>()
         val green = coordinator(repo, now = { now }) { _, _ ->
             greenCalls += 1
-            ProbeResult.Unreachable
+            greenGate.await()
         }
-        green.refresh(request)
-        runCurrent()
-        assertEquals(0, greenCalls)
-        assertEquals(ExplorerProbeOutcome.REACHABLE, green.outcome)
+        try {
+            green.refresh(request)
+            runCurrent()
+            assertEquals(1, greenCalls)
+            assertEquals(ExplorerProbeOutcome.REACHABLE, green.outcome)
+            assertEquals(ExplorerHealth.BOUND, green.health(request).health)
+        } finally {
+            greenGate.complete(ProbeResult.Reachable)
+            green.cancel()
+            advanceUntilIdle()
+        }
     }
 
     @Test
@@ -526,23 +547,33 @@ class ExplorerProbeCoordinatorTest {
         assertTrue(activity.contains("getSocksEpochLiveData"))
         assertTrue(activity.contains("onExplorerRowTapped"))
         assertTrue(activity.contains("network_explorer_layout"))
-        assertTrue(activity.contains("ExplorerHealth.CHECKING"))
-        assertTrue(activity.contains("ExplorerHealth.UNREACHABLE"))
-        assertTrue(activity.contains("ExplorerHealth.UNCONFIRMED"))
-        assertTrue(activity.contains("explorer_status_unconfirmed"))
-        assertTrue(activity.contains("explorer_status_tap_to_retry"))
-        assertTrue(activity.contains("explorer_status_checking_elapsed"))
+        assertTrue(activity.contains("explorer_status_unreachable"))
+        assertTrue(activity.contains("NetworkRowLiveliness.NOT_CHECKED"))
+        assertTrue(activity.contains("NetworkRowLiveliness.CHECKING"))
+        assertTrue(activity.contains("NetworkRowLiveliness.COULD_NOT_CONFIRM"))
+        assertTrue(activity.contains("liveliness("))
+        assertTrue(activity.contains("dojoRetrying"))
+        val retry = source("java/com/samourai/sentinel/ui/settings/NetworkRowRetry.kt")
+        assertTrue(retry.contains("explorer_status_tap_to_retry"))
+        assertTrue(activity.contains("NetworkRowRetry.bind"))
+        assertFalse(activity.contains("explorer_status_checking_elapsed"))
+        assertFalse(activity.contains("bindCue"))
+        val torTap = activity.substringAfter("fun onTorRowTapped()")
+            .substringBefore("fun torBootstrapStage")
+        assertTrue(torTap.contains("SentinelTorManager.start()"))
+        assertFalse(torTap.contains("newIdentity"))
+        assertFalse(torTap.contains("SentinelTorManager.stop()"))
         assertTrue(activity.contains("explorer_row_retry_description"))
         assertTrue(activity.contains("explorerRowRetryable"))
-        assertTrue(activity.contains("delay(1_000)"))
+        assertFalse(activity.contains("delay(1_000)"))
         assertFalse(activity.contains("network_explorer_retry"))
         val onStart = activity.substringAfter("override fun onStart()")
-            .substringBefore("override fun onResume()")
+            .substringBefore("override fun onAdmittedResume()")
         assertTrue(onStart.contains("onScreenStart"))
         val onStop = activity.substringAfter("override fun onStop()")
             .substringBefore("override fun onDestroy()")
         assertTrue(onStop.contains("onScreenStop"))
-        assertTrue(onStop.contains("stopCheckingTicker"))
+        assertFalse(onStop.contains("stopCheckingTicker"))
         val row = source("res/layout/activity_network.xml")
             .substringAfter("network_explorer_layout")
             .substringBefore("network_explorer_status_icon")
@@ -568,34 +599,281 @@ class ExplorerProbeCoordinatorTest {
         repo.rememberProbe("PAIRED:$base", ExplorerProbeOutcome.REACHABLE, fixed, 5, endpoint)
         var calls = 0
         val same = ready(endpoint = endpoint, generation = 5)
+        val firstGate = CompletableDeferred<ProbeResult>()
         val first = coordinator(repo, now = { fixed }) { _, _ ->
             calls += 1
-            ProbeResult.Unreachable
+            firstGate.await()
         }
         first.refresh(same)
         runCurrent()
-        assertEquals(0, calls)
+        assertEquals(1, calls)
         assertEquals(ExplorerProbeOutcome.REACHABLE, first.outcome)
         assertEquals(ExplorerHealth.BOUND, first.health(same).health)
         assertTrue(explorerOperatorVisible(first.health(same).health, "SG Directory Dojo"))
+        firstGate.complete(ProbeResult.Reachable)
+        runCurrent()
+        first.cancel()
 
+        val reopenGate = CompletableDeferred<ProbeResult>()
         val reopened = coordinator(repo, now = { fixed }) { _, _ ->
             calls += 1
-            ProbeResult.Unreachable
+            reopenGate.await()
         }
         reopened.refresh(same)
         runCurrent()
-        assertEquals(0, calls)
+        assertEquals(2, calls)
         assertEquals(ExplorerHealth.BOUND, reopened.health(same).health)
+        reopenGate.complete(ProbeResult.Reachable)
+        runCurrent()
 
         val moved = ready(endpoint = "127.0.0.1:9051", generation = 6)
-        reopened.refresh(moved)
+        val movedGate = CompletableDeferred<ProbeResult>()
+        // The in-flight check was already completed; a new session starts a
+        // new probe and must not keep the previous session's green.
+        var movedCalls = 0
+        val next = coordinator(repo, now = { fixed }) { _, _ ->
+            movedCalls += 1
+            ProbeResult.Unreachable
+        }
+        next.refresh(moved)
         runCurrent()
-        assertEquals(1, calls)
-        assertEquals(ExplorerProbeOutcome.UNREACHABLE, reopened.outcome)
+        assertEquals(1, movedCalls)
+        assertEquals(ExplorerProbeOutcome.UNREACHABLE, next.outcome)
         assertEquals(6, repo.rememberedProbe()?.socksGeneration)
         assertEquals("127.0.0.1:9051", repo.rememberedProbe()?.socksEndpoint)
-        assertFalse(explorerOperatorVisible(reopened.health(moved).health, "SG Directory Dojo"))
+        assertFalse(explorerOperatorVisible(next.health(moved).health, "SG Directory Dojo"))
+        reopened.cancel()
+    }
+
+    @Test
+    fun `an ON not-ready gap holds last green for 60s then could not confirm`() = runTest {
+        val repo = ExplorerRepository()
+        val endpoint = "127.0.0.1:9050"
+        var now = 2_000_000L
+        repo.rememberProbe(
+            "PAIRED:$base",
+            ExplorerProbeOutcome.REACHABLE,
+            now - 5 * com.samourai.sentinel.ui.settings.NetworkRowLiveliness.GRACE_MS,
+            1,
+            endpoint,
+        )
+        val coord = coordinator(repo, now = { now }) { _, _ ->
+            error("no probe while Tor is not ready")
+        }
+        try {
+            val gap = ExplorerProbeRequest(
+                resolution = resolution,
+                torState = EnumTorState.ON,
+                torProgress = 100,
+                socksEndpoint = null,
+                socksGeneration = 1,
+            )
+            coord.refresh(gap)
+            assertEquals(ExplorerProbeOutcome.REACHABLE, coord.outcome)
+            assertEquals(ExplorerHealth.BOUND, coord.health(gap).health)
+            assertEquals(
+                com.samourai.sentinel.ui.settings.NetworkRowLiveliness.Phase.LAST_GOOD,
+                coord.liveliness(gap).phase,
+            )
+            assertFalse(coord.showRetry(gap))
+
+            now += com.samourai.sentinel.ui.settings.NetworkRowLiveliness.GRACE_MS
+            coord.refresh(gap)
+            assertEquals(
+                com.samourai.sentinel.ui.settings.NetworkRowLiveliness.Phase.LAST_GOOD,
+                coord.liveliness(gap).phase,
+            )
+            assertEquals(ExplorerHealth.BOUND, coord.health(gap).health)
+            assertFalse(coord.showRetry(gap))
+
+            now += 1
+            coord.refresh(gap)
+            assertEquals(
+                com.samourai.sentinel.ui.settings.NetworkRowLiveliness.Phase.GRACE_EXCEEDED,
+                coord.liveliness(gap).phase,
+            )
+            assertEquals(ExplorerHealth.UNCONFIRMED, coord.health(gap).health)
+            assertTrue(coord.showRetry(gap))
+        } finally {
+            coord.cancel()
+            advanceUntilIdle()
+        }
+    }
+
+    @Test
+    fun `starting and bootstrap do not keep last-known explorer green`() = runTest {
+        val repo = ExplorerRepository()
+        var now = 2_000_000L
+        repo.rememberProbe(
+            "PAIRED:$base",
+            ExplorerProbeOutcome.REACHABLE,
+            now - 1_000,
+            1,
+            "127.0.0.1:9050",
+        )
+        val coord = coordinator(repo, now = { now }) { _, _ ->
+            error("no probe while Tor is starting")
+        }
+        try {
+            val starting = notReady(progress = 0, endpoint = null, generation = 0)
+            coord.refresh(starting)
+            assertEquals(ExplorerHealth.TOR_STARTING, coord.health(starting).health)
+            now += com.samourai.sentinel.ui.settings.NetworkRowLiveliness.GRACE_MS + 1
+            coord.refresh(starting)
+            assertEquals(ExplorerHealth.TOR_STARTING, coord.health(starting).health)
+            assertFalse(
+                coord.health(starting).health == ExplorerHealth.BOUND,
+            )
+
+            val bootstrap = notReady(progress = 40, endpoint = null, generation = 0)
+            coord.refresh(bootstrap)
+            assertEquals(ExplorerHealth.TOR_STARTING, coord.health(bootstrap).health)
+        } finally {
+            coord.cancel()
+            advanceUntilIdle()
+        }
+    }
+
+    @Test
+    fun `refresh while a probe is in flight does not drop the check clock`() = runTest {
+        val repo = ExplorerRepository()
+        var now = 2_000_000L
+        val request = ready("127.0.0.1:9050", 1)
+        repo.rememberProbe(
+            "PAIRED:$base",
+            ExplorerProbeOutcome.REACHABLE,
+            now - 5 * com.samourai.sentinel.ui.settings.NetworkRowLiveliness.GRACE_MS,
+            1,
+            "127.0.0.1:9050",
+        )
+        val gate = CompletableDeferred<ProbeResult>()
+        val coord = coordinator(repo, now = { now }) { _, _ -> gate.await() }
+        try {
+            coord.refresh(request)
+            runCurrent()
+            assertEquals(
+                com.samourai.sentinel.ui.settings.NetworkRowLiveliness.Phase.LAST_GOOD,
+                coord.liveliness(request).phase,
+            )
+            assertEquals(ExplorerHealth.BOUND, coord.health(request).health)
+
+            now += 30_000
+            coord.refresh(request)
+            runCurrent()
+            assertEquals(
+                com.samourai.sentinel.ui.settings.NetworkRowLiveliness.Phase.LAST_GOOD,
+                coord.liveliness(request).phase,
+            )
+
+            now += com.samourai.sentinel.ui.settings.NetworkRowLiveliness.GRACE_MS - 30_000 + 1
+            coord.refresh(request)
+            runCurrent()
+            assertEquals(
+                com.samourai.sentinel.ui.settings.NetworkRowLiveliness.Phase.GRACE_EXCEEDED,
+                coord.liveliness(request).phase,
+            )
+            assertEquals(ExplorerHealth.UNCONFIRMED, coord.health(request).health)
+            assertTrue(coord.showRetry(request))
+        } finally {
+            gate.complete(ProbeResult.Reachable)
+            coord.cancel()
+            advanceUntilIdle()
+        }
+    }
+
+    // ---- #648: verified liveness ----
+
+    private fun request(
+        torLive: Boolean,
+        epoch: Int,
+        endpoint: String = "127.0.0.1:9050",
+        generation: Int = 1,
+    ) = ExplorerProbeRequest(
+        resolution = resolution,
+        torState = EnumTorState.ON,
+        torProgress = 100,
+        socksEndpoint = endpoint,
+        socksGeneration = generation,
+        torLive = torLive,
+        livenessEpoch = epoch,
+    )
+
+    @Test
+    fun `a cached ready snapshot is not ready while liveness is unverified`() {
+        assertTrue(request(torLive = true, epoch = 0).ready)
+        assertFalse(request(torLive = false, epoch = 0).ready)
+    }
+
+    @Test
+    fun `unverified liveness starts no probe and reads Waiting for Tor`() = runTest {
+        var probes = 0
+        val coord = coordinator { _, _ -> probes++; ProbeResult.Reachable }
+        val req = request(torLive = false, epoch = 3)
+        coord.refresh(req)
+        runCurrent()
+        assertEquals(0, probes)
+        assertEquals(ExplorerProbeOutcome.PENDING, coord.outcome)
+        assertEquals(ExplorerHealth.TOR_STARTING, coord.health(req).health)
+        coord.cancel()
+    }
+
+    @Test
+    fun `a green held from before the check is dropped when verification starts`() = runTest {
+        val repo = ExplorerRepository()
+        var now = 1_000L
+        val coord = coordinator(repo, now = { now }) { _, _ -> ProbeResult.Reachable }
+        coord.refresh(request(torLive = true, epoch = 0))
+        runCurrent()
+        assertEquals(ExplorerProbeOutcome.REACHABLE, coord.outcome)
+        assertTrue(repo.lastConfirmed() != null)
+
+        // Hours later the app resumes and Tor is being verified.
+        now += 4 * 60 * 60 * 1_000L
+        val verifying = request(torLive = false, epoch = 1)
+        coord.refresh(verifying)
+        assertEquals(ExplorerProbeOutcome.PENDING, coord.outcome)
+        assertNull("no hours-old green to hold", repo.lastConfirmed())
+        assertNull(repo.rememberedProbe())
+        val health = coord.health(verifying)
+        assertEquals(ExplorerHealth.TOR_STARTING, health.health)
+        assertFalse(coord.showRetry(verifying))
+        coord.cancel()
+    }
+
+    @Test
+    fun `a probe in flight when verification starts cannot store its transport error`() = runTest {
+        val repo = ExplorerRepository()
+        val gate = CompletableDeferred<ProbeResult>()
+        val coord = coordinator(repo) { _, _ -> gate.await() }
+        coord.refresh(request(torLive = true, epoch = 0))
+        runCurrent()
+        assertEquals(ExplorerProbeOutcome.PENDING, coord.outcome)
+
+        coord.refresh(request(torLive = false, epoch = 1))
+        // The dead-SOCKS attempt now fails. Its generation is gone.
+        gate.complete(ProbeResult.Unreachable)
+        runCurrent()
+        assertEquals(ExplorerProbeOutcome.PENDING, coord.outcome)
+        assertNull(repo.rememberedProbe())
+        assertNull(repo.lastConfirmed())
+        coord.cancel()
+    }
+
+    @Test
+    fun `verification completing is a new session that probes again`() = runTest {
+        val repo = ExplorerRepository()
+        var probes = 0
+        val coord = coordinator(repo) { _, _ -> probes++; ProbeResult.Reachable }
+        coord.refresh(request(torLive = true, epoch = 0))
+        runCurrent()
+        assertEquals(1, probes)
+
+        coord.refresh(request(torLive = false, epoch = 1))
+        coord.refresh(request(torLive = true, epoch = 2))
+        runCurrent()
+        assertEquals("one fresh post-verification probe", 2, probes)
+        assertEquals(ExplorerProbeOutcome.REACHABLE, coord.outcome)
+        coord.cancel()
     }
 
     private fun TestScope.coordinator(

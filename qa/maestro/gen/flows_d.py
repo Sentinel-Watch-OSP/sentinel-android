@@ -1,5 +1,109 @@
-from flows_a import F, flow, tapdigits
+from flows_a import F, flow, tapdigits, enter_pin
 from flows_b import MW, CS
+from source_flags import (
+    COMMUNITY_TOR_OFF_IDS,
+    COMMUNITY_TOR_OFF_TEXTS,
+    FINGERPRINT_HINT,
+    HAS_COMMUNITY_TOR_OFF,
+    HAS_FINGERPRINT_HINT,
+    HAS_PAYNYM_SPINNER,
+)
+
+
+def fingerprint_hint_assert():
+    # Gated: on when #625 is in app source (current master) or
+    # MAESTRO_ASSERT_FINGERPRINT_HINT=1 / FIXES_RUN.env forces it on.
+    if not HAS_FINGERPRINT_HINT:
+        return (
+            '# Bare-xpub hint assert gated off (#625 not detected in app source). '
+            'Re-run gen/build.py on a checkout that includes it, or set '
+            'MAESTRO_ASSERT_FINGERPRINT_HINT=1 / rc3/FIXES_RUN.env.\n'
+        )
+    return f'''- assertVisible:
+    text: "{FINGERPRINT_HINT}"
+    label: "Bare-xpub hint is shown"
+'''
+
+
+def fingerprint_hint_toggle():
+    # #625: the hint shows only while the editable field is blank. Typing a
+    # character hides it; clearing the field shows it again. Nothing is saved
+    # (the sheet is dismissed with Back).
+    if not HAS_FINGERPRINT_HINT:
+        return ''
+    return f'''- tapOn: {{ id: "bottomSheetInputField" }}
+- inputText: "a"
+- assertNotVisible:
+    text: "{FINGERPRINT_HINT}"
+    label: "#625: hint hides once the field has text"
+- eraseText: 4
+- assertVisible:
+    text: "{FINGERPRINT_HINT}"
+    label: "#625: hint returns when the field is blank again"
+# Close the soft keyboard (if shown), then the sheet if it is still open.
+# Not hideKeyboard: on Android it can send Back itself.
+- back
+- runFlow:
+    when: {{ visible: {{ text: "Master Fingerprint" }} }}
+    commands:
+      - back
+'''
+
+
+def fingerprint_hint_absent_readonly():
+    # #625 (82ca498c): a key imported from a wallet has a read-only field and
+    # never shows the missing-fingerprint hint.
+    if not HAS_FINGERPRINT_HINT:
+        return ''
+    return f'''- assertNotVisible:
+    text: "{FINGERPRINT_HINT}"
+    label: "#625: no hint on a read-only (wallet-imported) key"
+'''
+
+
+def paynym_spinner_assert():
+    # Gated the same way as the fingerprint hint: only asserted when the
+    # View-on-PayNym loading spinner is present in PayNymPage / PrePairSignerViews
+    # (or MAESTRO_ASSERT_PAYNYM_SPINNER=1).
+    if not HAS_PAYNYM_SPINNER:
+        return (
+            '# PayNym lookup spinner not in current app source or MAESTRO_APP_SRC; '
+            'gated off. Re-run gen/build.py when the spinner fix lands.\n'
+        )
+    return '''- extendedWaitUntil:
+    visible: { id: "dojoPairingSignerLinkProgress" }
+    timeout: 5000
+    label: "Loading spinner while View on PayNym looks up the page"
+'''
+
+
+def paynym_not_found_check():
+    # The inline error id (dojoPairingSignerLinkError) comes with the
+    # View-on-PayNym spinner fix (#624). Without #624 (.14 / .15 / master
+    # at 8e13a6b4) PayNymPage shows the same text as a LENGTH_LONG Toast
+    # (R.string.paynym_page_not_found), or opens the PayNym page when the
+    # signer has one. Gate the inline assert with the spinner flag; on the
+    # older UI only wait (optionally) for the toast text and record it.
+    if HAS_PAYNYM_SPINNER:
+        return '- extendedWaitUntil:\n    visible: { id: "dojoPairingSignerLinkError" }\n    timeout: 40000\n    label: "Inline not-found error (dojoPairingSignerLinkError)"\n- assertVisible:\n    id: "dojoPairingSignerLinkError"\n    text: "No PayNym page to open: PayNym has no name for this code, or it couldn\'t be reached over Tor."\n    label: "Designed inline not-found error"\n'
+    return '''# #624 not in this build: inline dojoPairingSignerLinkError gated off.
+# Pre-#624 UI: the not-found result is a Toast (or the PayNym page opens).
+- extendedWaitUntil:
+    visible: { text: "No PayNym page to open.*" }
+    timeout: 40000
+    optional: true
+    label: "Pre-#624 not-found Toast (optional; Toasts are not always in the tree)"
+# If the PayNym page opened instead, go Back to the pre-pair dialog.
+- runFlow:
+    when: { notVisible: { text: "(?i)don.t pair" } }
+    commands:
+      - back
+- extendedWaitUntil:
+    visible: { text: "(?i)don.t pair" }
+    timeout: 15000
+    label: "Pre-pair dialog still open (PAIR never tapped)"
+'''
+
 
 SET = '''- runFlow: ../subflows/open_settings.yaml
 '''
@@ -29,25 +133,13 @@ def checkbox_wait(title, checked, timeout=180000):
     label: "{title} turns {'on' if checked else 'off'}"
 '''
 
-REALPIN = '''- evalScript:
-    script: ${output.pinIdx = 0; output.pinLen = String(MAESTRO_SENTINEL_PIN).length}
-    label: "Prepare fixture PIN entry"
-- repeat:
-    times: ${output.pinLen}
-    commands:
-      - tapOn:
-          id: "t[a-j]"
-          text: ${String(MAESTRO_SENTINEL_PIN).charAt(output.pinIdx)}
-          label: "Fixture PIN key"
-      - evalScript:
-          script: ${output.pinIdx = output.pinIdx + 1}
-          label: "Next PIN key"
-- tapOn:
-    id: "tconfirm"
-    label: "Confirm the pad"
-'''
-
-flow('SET-15', ['smoke','p1','settings'], 'Settings -> About shows the version', SET + scroll_to('Version') + '''- assertVisible: { text: "[0-9]+\\\\.[0-9]+\\\\.[0-9]+.*", below: { text: "Version" } }
+flow('SET-15', ['smoke','p1','settings'], 'Settings -> About shows the version', SET + scroll_to('Version') + '''# The scroll stops once the "Version" title shows; its summary can sit just below the
+# screen edge (seen on dojobay.16, NL e5 emulator). Scroll on until the value itself is visible.
+- scrollUntilVisible:
+    element: { text: "[0-9]+\\\\.[0-9]+\\\\.[0-9]+.*" }
+    direction: DOWN
+    timeout: 15000
+- assertVisible: { text: "[0-9]+\\\\.[0-9]+\\\\.[0-9]+.*", below: { text: "Version" } }
 - takeScreenshot: SET-15-version
 - back
 ''', known='On the release build this should read 6.0.0; staging reads 5.1.3-dojobay.N')
@@ -60,14 +152,16 @@ flow('SYNC-13', ['smoke','p2','settings'], 'Balance query help dialog opens and 
 - runFlow: ../subflows/home_basic.yaml
 ''')
 
-flow('SET-12', ['p2','settings'], 'Explorer selection list opens with choices; cancel keeps the current one', SET + '''- copyTextFrom: { text: ".+", below: { text: "Explorer" } }
+flow('SET-12', ['p2','settings'], 'Explorer selection list opens with choices; Back dismisses the sheet and keeps the current one', SET + '''- copyTextFrom: { text: ".+", below: { text: "Explorer" } }
 - evalScript: { script: "${output.ex = maestro.copiedText}", label: "current explorer" }
 - tapOn: "Explorer"
 - waitForAnimationToEnd: { timeout: 3000 }
 - takeScreenshot: SET-12-list
 - assertVisible: { text: "${output.ex}" }
-- tapOn: { text: "(?i)cancel" }
-- assertVisible: { text: "${output.ex}", below: { text: "Explorer" } }
+- back
+- waitForAnimationToEnd: { timeout: 3000 }
+- assertVisible: { text: "Settings", label: "Chooser sheet dismissed; Settings still showing" }
+- assertVisible: { text: "${output.ex}", below: { text: "Explorer" }, label: "Current explorer unchanged" }
 - back
 ''')
 
@@ -127,19 +221,20 @@ flow('SYNC-18', ['p1','settings','privacy'], 'Street mode masks the balances on 
 EXPORT_OPEN = SET + scroll_to('Export Sentinel Backup') + '''- tapOn: "Export Sentinel Backup"
 - waitForAnimationToEnd: { timeout: 3000 }
 '''
-flow('PIN-17', ['p0','settings','security','known'], 'Backup export asks for the PIN first (known N4: it does not)', EXPORT_OPEN + '''- takeScreenshot: PIN-17-after-export-tap
+flow('PIN-17', ['p0','settings','security'], 'Backup export asks for the PIN first', SET + checkbox('User PIN code', True) + scroll_to('Export Sentinel Backup') + '''- tapOn: "Export Sentinel Backup"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: PIN-17-after-export-tap
 - assertVisible: { id: "lockScreenText", label: "PIN prompt before export" }
-''', expect='fail', known='Known N4 (P0 per plan): export and erase are not PIN-gated. Erase is never tapped by this suite')
+''')
 
-flow('PIN-18', ['p0','pin','lock','settings','known-fixed'], 'Set a throwaway PIN, then remove it in the SAME Settings visit: pad opens on the first tap, one Back leaves Settings (crash guard for #440/#439)', SET + checkbox('User PIN code', True) + '''
+flow('PIN-18', ['p0','pin','lock','settings'], 'Set a throwaway PIN and remove it in the SAME Settings visit: pad opens on the first tap, one Back leaves Settings; then restore the fixture PIN', SET + checkbox('User PIN code', True) + '''
 # baseline: fixture PIN on - remove it first
 - tapOn: "User PIN code"
 - extendedWaitUntil:
     visible: { id: "lockScreenText", text: "Enter current pin code" }
     timeout: 15000
-- runFlow: ../subflows/unlock.yaml
-''' + checkbox_wait('User PIN code', False) + '''
-# throwaway set flow - its confirm tap is the crash site of #440
+''' + enter_pin('${MAESTRO_SENTINEL_PIN}', prompt='Enter current pin code', label='Remove the fixture PIN on the visible pad') + checkbox_wait('User PIN code', False) + '''
+# throwaway set / confirm, typed on the visible top-most pad only
 - evalScript:
     script: "${output.p2 = (String(MAESTRO_SENTINEL_PIN).indexOf('13579') === 0) ? '24680' : '13579'}"
     label: "Pick a 5-digit throwaway PIN (never the real one)"
@@ -147,25 +242,24 @@ flow('PIN-18', ['p0','pin','lock','settings','known-fixed'], 'Set a throwaway PI
 - extendedWaitUntil:
     visible: { id: "lockScreenText", text: "Enter new pin code" }
     timeout: 15000
-''' + tapdigits('output.p2', 5, 'Throwaway PIN key') + '''- tapOn: { id: "tconfirm", label: "Confirm the set pad" }
+''' + enter_pin('${output.p2}', prompt='Enter new pin code', label='Set the throwaway PIN on the visible pad') + '''
 - extendedWaitUntil:
     visible: { id: "lockScreenText", text: "Please Re-Enter Pin Code" }
     timeout: 15000
-''' + tapdigits('output.p2', 5, 'Throwaway PIN key again') + '''- tapOn: { id: "tconfirm", label: "Confirm the confirm pad (crash site of #440)" }
+''' + enter_pin('${output.p2}', prompt='Please Re-Enter Pin Code', label='Confirm the throwaway PIN on the visible (top) pad') + '''
 - extendedWaitUntil:
     notVisible: { id: "lockScreenText" }
     timeout: 15000
-    label: "Both pads closed after the confirm (no #440 freeze)"
+    label: "Both pads closed after the confirm"
 ''' + checkbox_wait('User PIN code', True) + '''
 - takeScreenshot: PIN-18-set
-# #433 core: toggle OFF in the SAME visit - the pad must open on the FIRST tap
+# toggle OFF in the SAME visit - the pad must open on the FIRST tap
 - tapOn: "User PIN code"
 - extendedWaitUntil:
     visible: { id: "lockScreenText", text: "Enter current pin code" }
     timeout: 15000
     label: "Remove pad opens on the first tap (no ghost record)"
-''' + tapdigits('output.p2', 5, 'Throwaway PIN key') + '''- tapOn: { id: "tconfirm", label: "Confirm remove" }
-''' + checkbox_wait('User PIN code', False) + '''
+''' + enter_pin('${output.p2}', prompt='Enter current pin code', label='Remove the throwaway PIN on the visible pad') + checkbox_wait('User PIN code', False) + '''
 - takeScreenshot: PIN-18-removed-same-visit
 # the two-Back tell: ONE Back must leave Settings
 - back
@@ -179,14 +273,140 @@ flow('PIN-18', ['p0','pin','lock','settings','known-fixed'], 'Set a throwaway PI
 - extendedWaitUntil:
     visible: { id: "lockScreenText", text: "Enter new pin code" }
     timeout: 15000
-''' + REALPIN + '''- extendedWaitUntil:
+''' + enter_pin('${MAESTRO_SENTINEL_PIN}', prompt='Enter new pin code', label='Set the fixture PIN on the visible pad') + '''
+- extendedWaitUntil:
     visible: { id: "lockScreenText", text: "Please Re-Enter Pin Code" }
     timeout: 15000
     label: "Confirm pad up (restore)"
-''' + REALPIN + checkbox_wait('User PIN code', True) + '''
+''' + enter_pin('${MAESTRO_SENTINEL_PIN}', prompt='Please Re-Enter Pin Code', label='Confirm the fixture PIN on the visible (top) pad') + checkbox_wait('User PIN code', True) + '''
 - takeScreenshot: PIN-18-restored
 - runFlow: ../subflows/home_basic.yaml
 ''', known='A midway failure leaves the app PIN-less or on the throwaway PIN; restore_baseline does not touch the PIN, so that state needs a manual fix')
+
+def ensure_checkbox(title, checked):
+    # Toggle only when the row is already in the other state (tap would otherwise flip a correct value).
+    other = str(not checked).lower()
+    return scroll_to(title) + f'''- runFlow:
+    when:
+      visible:
+        containsChild: {{ id: "android:id/widget_frame", containsChild: {{ id: "android:id/checkbox", checked: {other} }} }}
+        containsDescendants: [ {{ text: "{title}" }} ]
+    commands:
+      - tapOn: "{title}"
+''' + checkbox(title, checked)
+
+
+def pin_matrix_combo(scramble, haptic):
+    # Assumes Settings is showing and User PIN is currently on (currentPin set).
+    # Removes the PIN so the following set/confirm uses the persisted scramble/haptic
+    # prefs (both depend on pinEnabled in the UI, but PrefsUtil keeps the values).
+    s_lab = 'on' if scramble else 'off'
+    h_lab = 'on' if haptic else 'off'
+    return (
+        f'\n# --- scramble {s_lab}, haptic {h_lab} ---\n'
+        + ensure_checkbox('Scramble PIN entry', scramble)
+        + ensure_checkbox('Haptic Feedback', haptic)
+        + f'''- tapOn: "User PIN code"
+- extendedWaitUntil:
+    visible: {{ id: "lockScreenText", text: "Enter current pin code" }}
+    timeout: 15000
+    label: "Remove pad (scramble {s_lab}, haptic {h_lab})"
+'''
+        + enter_pin('${output.currentPin}', prompt='Enter current pin code',
+                    label='Remove the current PIN on the visible pad')
+        + checkbox_wait('User PIN code', False)
+        + f'''
+# deliberate mismatch: set throwaway, confirm a different PIN
+- tapOn: "User PIN code"
+- extendedWaitUntil:
+    visible: {{ id: "lockScreenText", text: "Enter new pin code" }}
+    timeout: 15000
+    label: "Set pad for mismatch (scramble {s_lab}, haptic {h_lab})"
+'''
+        + enter_pin('${output.p2}', prompt='Enter new pin code',
+                    label='Set the throwaway PIN on the visible pad')
+        + '''
+- extendedWaitUntil:
+    visible: { id: "lockScreenText", text: "Please Re-Enter Pin Code" }
+    timeout: 15000
+'''
+        + enter_pin('${output.mismatch}', prompt='Please Re-Enter Pin Code',
+                    label='Confirm a different PIN on the visible (top) pad',
+                    expect_toast='Pins are not the same')
+        + '''
+# confirm pad stays open (showError clears the dots; first pad is still underneath)
+- assertVisible:
+    id: "lockScreenText"
+    text: "Please Re-Enter Pin Code"
+    label: "Confirm pad still open after the mismatch"
+- assertVisible:
+    containsChild: { id: "android:id/widget_frame", containsChild: { id: "android:id/checkbox", checked: false } }
+    containsDescendants: [ { text: "User PIN code" } ]
+    label: "User PIN code was not saved after the mismatch"
+# retry confirm with the matching PIN (same confirm pad; field was cleared)
+'''
+        + enter_pin('${output.p2}', prompt='Please Re-Enter Pin Code',
+                    label='Retry confirm with the matching PIN on the visible (top) pad',
+                    clear_first=True)
+        + '''
+- extendedWaitUntil:
+    notVisible: { id: "lockScreenText" }
+    timeout: 15000
+    label: "Both pads closed after the matching confirm"
+'''
+        + checkbox_wait('User PIN code', True)
+        + f'''
+- evalScript:
+    script: ${{output.currentPin = output.p2}}
+    label: "Current PIN is the throwaway"
+- runFlow: ../subflows/lock.yaml
+- assertVisible: {{ id: "lockScreenText" }}
+'''
+        + enter_pin('${output.p2}', label='Unlock with the throwaway PIN on the visible pad')
+        + f'''
+- extendedWaitUntil:
+    visible: {{ id: "fab" }}
+    timeout: 90000
+    label: "Unlocked after set (scramble {s_lab}, haptic {h_lab})"
+- runFlow: ../subflows/open_settings.yaml
+'''
+        + checkbox('User PIN code', True)
+        + checkbox('Scramble PIN entry', scramble)
+        + checkbox('Haptic Feedback', haptic)
+    )
+
+
+flow('PIN-MATRIX', ['p0','pin','lock','settings'], 'PIN pad settings matrix: scramble on/off × haptic on/off. For each: mismatch warning, then set, confirm, User PIN on, lock and unlock, remove. Other Settings flags (Disable Screenshots, Street mode) are not pad-layout settings and are not included.', SET + checkbox('User PIN code', True) + '''
+- evalScript:
+    script: "${output.p2 = (String(MAESTRO_SENTINEL_PIN).indexOf('13579') === 0) ? '24680' : '13579'}"
+    label: "Pick a 5-digit throwaway PIN (never the real one)"
+- evalScript:
+    script: "${output.mismatch = (String(output.p2).indexOf('12345') === 0) ? '54321' : '12345'}"
+    label: "Pick a 5-digit confirm PIN that does not match"
+- evalScript:
+    script: ${output.currentPin = String(MAESTRO_SENTINEL_PIN)}
+    label: "Start from the fixture PIN"
+''' + pin_matrix_combo(False, False) + pin_matrix_combo(False, True) + pin_matrix_combo(True, False) + pin_matrix_combo(True, True) + '''
+# restore fixture PIN, scramble on, haptic off (baseline: pinEnabled + scramblePin true; haptic defaults off)
+- tapOn: "User PIN code"
+- extendedWaitUntil:
+    visible: { id: "lockScreenText", text: "Enter current pin code" }
+    timeout: 15000
+    label: "Remove throwaway before fixture restore"
+''' + enter_pin('${output.currentPin}', prompt='Enter current pin code', label='Remove the throwaway PIN on the visible pad') + checkbox_wait('User PIN code', False) + '''
+- tapOn: "User PIN code"
+- extendedWaitUntil:
+    visible: { id: "lockScreenText", text: "Enter new pin code" }
+    timeout: 15000
+''' + enter_pin('${MAESTRO_SENTINEL_PIN}', prompt='Enter new pin code', label='Set the fixture PIN on the visible pad') + '''
+- extendedWaitUntil:
+    visible: { id: "lockScreenText", text: "Please Re-Enter Pin Code" }
+    timeout: 15000
+    label: "Confirm pad up (fixture restore)"
+''' + enter_pin('${MAESTRO_SENTINEL_PIN}', prompt='Please Re-Enter Pin Code', label='Confirm the fixture PIN on the visible (top) pad') + checkbox_wait('User PIN code', True) + ensure_checkbox('Scramble PIN entry', True) + ensure_checkbox('Haptic Feedback', False) + '''
+- takeScreenshot: PIN-MATRIX-restored
+- runFlow: ../subflows/home_basic.yaml
+''', known='A midway failure leaves the app PIN-less, on the throwaway PIN, or with scramble/haptic not at baseline; restore_baseline does not touch the PIN, so that state needs a manual fix')
 
 flow('SET-01', ['smoke','p0','settings','backup','clipboard'], 'Export backup to the clipboard produces an encrypted blob (random throwaway password, clipboard cleared after)', '''- evalScript:
     script: ${output.pw = 'mt-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)}
@@ -213,9 +433,14 @@ flow('SET-05', ['p0','settings','backup','clipboard'], 'Wrong backup password: "
 - extendedWaitUntil: { visible: { id: "importPasswordInput" }, timeout: 15000 }
 - tapOn: { id: "importPasswordInput" }
 - inputText: "definitely-the-wrong-password"
+- hideKeyboard
+- scrollUntilVisible:
+    element: { id: "importStartBtn" }
+    direction: DOWN
+    timeout: 10000
 - tapOn: { id: "importStartBtn" }
 - extendedWaitUntil:
-    visible: { text: "Incorrect password, please try again\\\\." }
+    visible: { text: "Incorrect password, please try again\\\\.?" }
     timeout: 60000
 - takeScreenshot: SET-05-wrong-password
 - assertNotVisible: { text: "Imported.*" }
@@ -225,19 +450,33 @@ flow('SET-05', ['p0','settings','backup','clipboard'], 'Wrong backup password: "
 - assertVisible: { id: "rvItemCollectionTitle", text: "My Wallet" }
 ''')
 
-flow('SET-06', ['p1','settings','backup','clipboard'], 'Corrupt (truncated) backup: clear error, nothing changed', IMPORT_OPEN + '''- runScript: { file: ../scripts/js/clip_set.js, env: { TEXT: "${DUMMY_BACKUP_TRUNC}" }, label: "clipboard = truncated dummy backup" }
+flow('SET-06', ['p1','settings','backup','clipboard'], 'Corrupt (truncated) backup: import options appear; error on Start; nothing imported (accepted for 6.0.0)', IMPORT_OPEN + '''# Accepted for 6.0.0 per Max: a truncated backup still shows the import
+# checkboxes and options. The error appears when Start is pressed. A
+# developer follow-up after 6.0.0 will add earlier corrupt-backup
+# detection and a clearer message.
+- runScript: { file: ../scripts/js/clip_set.js, env: { TEXT: "${DUMMY_BACKUP_TRUNC}" }, label: "clipboard = truncated dummy backup" }
 - tapOn: { id: "importPastePayloadBtn" }
 - waitForAnimationToEnd: { timeout: 5000 }
 - takeScreenshot: SET-06-truncated
-- runFlow:
-    when: { visible: { id: "importPasswordInput" } }
-    commands:
-      - tapOn: { id: "importPasswordInput" }
-      - inputText: "x-wrong"
-      - tapOn: { id: "importStartBtn" }
-      - waitForAnimationToEnd: { timeout: 10000 }
+- extendedWaitUntil: { visible: { id: "importPasswordInput" }, timeout: 15000 }
+- tapOn: { id: "importPasswordInput" }
+- inputText: "x-wrong"
+- hideKeyboard
+- scrollUntilVisible:
+    element: { id: "importStartBtn" }
+    direction: DOWN
+    timeout: 10000
+- assertVisible: { id: "importCollections", label: "Import collections option shown" }
+- assertVisible: { id: "importPrefs", label: "Import Preferences option shown" }
+- assertVisible: { id: "importDojo", label: "Import Dojo option shown" }
+- assertVisible: { id: "importClearExisting", label: "Clear existing collections option shown" }
+- assertVisible: { id: "importStartBtn", label: "Start remains available" }
+- tapOn: { id: "importStartBtn" }
+- extendedWaitUntil:
+    visible: { id: "textinput_error", text: "Incorrect password, please try again" }
+    timeout: 60000
+    label: "Error after Start"
 - assertNotVisible: { text: "Imported.*" }
-- assertNotVisible: { id: "importCollections", label: "Import options never offered" }
 - runScript: { file: ../scripts/js/clip_set.js, env: { TEXT: " " }, label: "clear clipboard" }
 - back
 - runFlow: ../subflows/home_basic.yaml
@@ -309,8 +548,8 @@ flow('COL-02', ['smoke','p0','collection'], 'Add a 2nd key in edit: both listed 
 - back
 ''')
 
-flow('COL-03', ['p0','collection'], 'Add a key via Home NEW -> choose the collection: edit shows the existing keys plus the new one', TC + home_paste('${VPUB_C}') + '''- extendedWaitUntil: { visible: { id: "createNewCollection" }, timeout: 30000 }
-- tapOn: { text: "MaestroT", below: { id: "createNewCollection" } }
+flow('COL-03', ['p0','collection'], 'Add a key via Home NEW -> choose the collection: edit shows the existing keys plus the new one', TC + home_paste('${VPUB_C}') + '''- runFlow: ../subflows/wait_choose_collection.yaml
+- tapOn: { text: "MaestroT", below: { text: "Choose collection" } }
 - runFlow:
     when: { visible: { id: "bottomSheetInputField" } }
     commands:
@@ -325,8 +564,8 @@ flow('COL-03', ['p0','collection'], 'Add a key via Home NEW -> choose the collec
 ''' + SAVE_EDIT + '''- runFlow: ../subflows/home_basic.yaml
 ''')
 
-flow('COL-04', ['p0','collection','known-fixed'], 'Duplicate key via Home -> choose collection: "already exists", keys kept, no empty edit (fixed #243)', TC + home_paste('${VPUB_A}') + '''- extendedWaitUntil: { visible: { id: "createNewCollection" }, timeout: 30000 }
-- tapOn: { text: "MaestroT", below: { id: "createNewCollection" } }
+flow('COL-04', ['p0','collection','known-fixed'], 'Duplicate key via Home -> choose collection: "already exists", keys kept, no empty edit (fixed #243)', TC + home_paste('${VPUB_A}') + '''- runFlow: ../subflows/wait_choose_collection.yaml
+- tapOn: { text: "MaestroT", below: { text: "Choose collection" } }
 - runFlow:
     when: { visible: { id: "bottomSheetInputField" } }
     commands:
@@ -373,8 +612,22 @@ flow('COL-06', ['p1','collection'], 'Duplicate in edit: "Public key already exis
 - runFlow: ../subflows/home_basic.yaml
 ''')
 
-def key_menu(label):
-    return f'''- tapOn: {{ id: "moreButton", rightOf: {{ text: "{label}" }}, label: "key menu for {label}" }}
+def key_menu(label, key_type=None):
+    # Match the row by pubKeyItemLabel (and pubKeyType when given). The type is a
+    # separate view (id pubKeyType, e.g. BIP84) — it is not part of the label text.
+    # rightOf: {label} would match ANY moreButton to the right, including a higher
+    # row's button (COL-14 opened KeyA's menu when the label was KeyB).
+    descendants = [f'{{ id: "pubKeyItemLabel", text: "{label}" }}']
+    if key_type:
+        descendants.append(f'{{ id: "pubKeyType", text: "{key_type}" }}')
+    desc = ", ".join(descendants)
+    shown = f"{label} {key_type}".strip() if key_type else label
+    return f'''- tapOn:
+    id: "moreButton"
+    childOf:
+      id: "constraintLayoutRv"
+      containsDescendants: [ {desc} ]
+    label: "key menu for {shown}"
 - waitForAnimationToEnd: {{ timeout: 3000 }}
 '''
 flow('COL-14', ['p1','collection'], 'Edit a key label: new label shown in the tabs', EDIT_TC + '''- runFlow:
@@ -395,14 +648,42 @@ flow('COL-14', ['p1','collection'], 'Edit a key label: new label shown in the ta
 - back
 ''')
 
-flow('COL-15', ['p2','collection'], 'View Master Fingerprint shows an 8-hex fingerprint', EDIT_TC + key_menu('KeyA') + '''- tapOn: "View Master Fingerprint"
+flow('COL-15', ['p2','collection'], 'View Master Fingerprint: bare xpub has an empty editable field; Ashigaru-imported keys show an 8-hex fingerprint', EDIT_TC + key_menu('KeyA') + '''- tapOn: "View Master Fingerprint"
 - extendedWaitUntil: { visible: { text: "Master Fingerprint" }, timeout: 10000 }
 - takeScreenshot: COL-15-fingerprint
-- assertVisible: { text: "[0-9a-fA-F]{8}" }
-- back
-- back
+# MaestroT KeyA is a bare vpub paste: it does not carry the master fingerprint
+# (only its parent's), so an empty, editable field is correct app behavior.
+- assertVisible:
+    id: "bottomSheetInputField"
+    text: ""
+    enabled: true
+    label: "Bare xpub: Fingerprint field is empty and editable"
+- assertNotVisible:
+    id: "bottomSheetInputField"
+    text: "[0-9a-fA-F]{8}"
+    label: "Bare xpub: no 8-hex fingerprint in the field"
+- assertVisible: "SAVE"
+''' + fingerprint_hint_assert() + fingerprint_hint_toggle() + ('' if HAS_FINGERPRINT_HINT else '- back\n') + '''- back
 - runFlow: ../subflows/home_basic.yaml
-''', known='Throwaway keys are made with depth-3 parent fingerprints, so the value itself is not checked')
+# Fixture My Wallet is an Ashigaru pairing import (TEST_PLAN; PairingPayloadImport
+# stores watch-only[0] as fingerPrint on every imported key).
+''' + MW + '''- tapOn: { id: "collection_details_transaction_edit_option" }
+- extendedWaitUntil: { visible: { id: "collectionEdiText" }, timeout: 20000 }
+''' + key_menu('Deposit', 'BIP84') + '''- tapOn: "View Master Fingerprint"
+- extendedWaitUntil: { visible: { text: "Master Fingerprint" }, timeout: 10000 }
+- takeScreenshot: COL-15-imported-fingerprint
+- assertVisible:
+    id: "bottomSheetInputField"
+    text: "[0-9a-fA-F]{8}"
+    label: "Ashigaru-imported key shows an 8-hex fingerprint"
+''' + fingerprint_hint_absent_readonly() + '''- back
+- back
+- runFlow:
+    when: { visible: { text: "(?i).*discard.*|.*unsaved.*" } }
+    commands:
+      - tapOn: { text: "(?i)discard|no" }
+- runFlow: ../subflows/home_basic.yaml
+''')
 
 flow('COL-19', ['p2','collection','clipboard'], 'Key QR dialog: QR + text; COPY TO CLIPBOARD copies the key', EDIT_TC + '''- tapOn: { id: "pubKeyItemLabel", text: "KeyA" }
 - extendedWaitUntil: { visible: { id: "qrTextView" }, timeout: 15000 }
@@ -441,7 +722,7 @@ flow('COL-17', ['p1','collection'], 'Rename a collection: Home shows the new nam
 ''')
 
 flow('COL-24', ['p2','collection'], '100-char collection name: no layout break or crash (renamed back after)', EDIT_TC + '''- tapOn: { id: "collectionEdiText" }
-- eraseText: 40
+- runScript: { file: ../scripts/js/field_clear.js, label: "clear collection name (cursor at start)" }
 - inputText: "MaestroT-LONG-0123456789012345678901234567890123456789012345678901234567890123456789012345678901"
 ''' + SAVE_EDIT + '''- runFlow: ../subflows/home_basic.yaml
 - takeScreenshot: COL-24-home
@@ -451,11 +732,38 @@ flow('COL-24', ['p2','collection'], '100-char collection name: no layout break o
 - tapOn: { id: "collection_details_transaction_edit_option" }
 - extendedWaitUntil: { visible: { id: "collectionEdiText" }, timeout: 20000 }
 - tapOn: { id: "collectionEdiText" }
-- eraseText: 120
+- runScript: { file: ../scripts/js/field_clear.js, label: "clear collection name (cursor at start)" }
 - inputText: "MaestroT"
 ''' + SAVE_EDIT + '''- runFlow: ../subflows/home_basic.yaml
 - assertVisible: { id: "rvItemCollectionTitle", text: "MaestroT" }
 ''', known='Emoji labels are not covered: Maestro inputText on Android types ASCII only')
+
+flow('COL-23', ['p1','collection','drag'], 'Reorder collections by drag handle (and long-press), order persists across restart', TC + '''- runFlow: ../subflows/home_basic.yaml
+- swipe:
+    start:
+      id: "rvItemCollectionDragHandle"
+      below: { id: "rvItemCollectionTitle", text: "My Wallet" }
+    end:
+      id: "rvItemCollectionTitle"
+      text: "Cold Storage"
+    duration: 1500
+- assertVisible: { id: "mainText", text: "Collection moved. Home order saved.*", label: "Moved snackbar" }
+- takeScreenshot: COL-23-moved
+''', known='Restart-persistence is not asserted here: Maestro launchApp recreates the activity, but the fixture state is shared with sibling COL runs; the persistence legs are pinned in CollectionRepositoryMoveTest (payload readback)')
+
+flow('COL-23-restore', ['p2','collection','drag','cleanup'], 'Drag My Wallet back to the top after COL-23', TC + '''- runFlow: ../subflows/home_basic.yaml
+- swipe:
+    start:
+      id: "rvItemCollectionDragHandle"
+      below: { id: "rvItemCollectionTitle", text: "My Wallet" }
+    end:
+      id: "rvItemCollectionTitle"
+      text: "My Wallet"
+    duration: 1500
+- takeScreenshot: COL-23-restore
+- back
+- runFlow: ../subflows/home_basic.yaml
+''', expect='pass', known='Position-based: the two-line title may start anywhere in the list; the swipe targets whatever layout point the title occupies')
 
 flow('COL-16', ['p0','collection'], 'Delete one key: only that key removed', EDIT_TC + '''- runFlow:
     when: { notVisible: { id: "pubKeyItemLabel", text: "KeyD" } }
@@ -504,7 +812,7 @@ def type_page_then(btn):
     commands:
       - tapOn: {{ id: "{btn}" }}
       - tapOn: {{ id: "nextBtn" }}
-- extendedWaitUntil: {{ visible: {{ id: "createNewCollection" }}, timeout: 20000 }}
+- runFlow: ../subflows/reveal_create_new_collection.yaml
 '''
 flow('COL-07', ['p1','collection','known'], 'tpub (BIP44) on testnet: accepted with a type choice, not silently ignored (stops before creating)', home_paste('${TPUB}') + '''- waitForAnimationToEnd: { timeout: 5000 }
 - takeScreenshot: COL-07-after-paste
@@ -518,16 +826,16 @@ flow('COL-08', ['p1','collection'], 'upub (BIP49) on testnet: accepted (stops be
 - runFlow: ../subflows/home_basic.yaml
 ''')
 
-flow('PAIR-08', ['p2','collection'], 'Choose collection does not offer the imported My Wallet', home_paste('${VPUB_D}') + '''- extendedWaitUntil: { visible: { id: "createNewCollection" }, timeout: 30000 }
+flow('PAIR-08', ['p2','collection'], 'Choose collection does not offer the imported My Wallet', home_paste('${VPUB_D}') + '''- runFlow: ../subflows/wait_choose_collection.yaml
 - takeScreenshot: PAIR-08-choose
-- assertVisible: { text: "Cold Storage", below: { id: "createNewCollection" } }
-- assertNotVisible: { text: "My Wallet", below: { id: "createNewCollection" } }
+- assertVisible: { text: "Cold Storage", below: { text: "Choose collection" } }
+- assertNotVisible: { text: "My Wallet", below: { text: "Choose collection" } }
 - back
 - runFlow: ../subflows/home_basic.yaml
 ''')
 
 flow('COL-11', ['p1','collection'], 'Single tb1 address becomes an address-only collection (created and deleted)', '''- runFlow: { file: ../subflows/delete_test_collection.yaml, env: { TEST_COLLECTION: "MaestroT-Addr" } }
-''' + home_paste('${TB1_ADDR}') + '''- extendedWaitUntil: { visible: { id: "createNewCollection" }, timeout: 30000 }
+''' + home_paste('${TB1_ADDR}') + '''- runFlow: ../subflows/reveal_create_new_collection.yaml
 - tapOn: { id: "createNewCollection" }
 - runFlow:
     when: { visible: { id: "bottomSheetInputField" } }
@@ -630,4 +938,259 @@ flow('ROB-07', ['smoke','p1','rotation','robustness'], 'Rotate on Home, collecti
 ''')
 
 flow('ZZ-RESTORE', ['setup','smoke','p0'], 'Suite teardown: prefs back to baseline, no blocked UTXOs, throwaway collections gone, fresh sync, Home', '''- runFlow: ../subflows/restore_baseline.yaml
+''')
+
+def community_tor_off_follow_on():
+    # Strict TOR-S4 already asserted the Tor-off state and that Tor was not
+    # auto-started. The Turn-Tor-on tap and the waiting / list steps are on
+    # when #626 is detected, or when MAESTRO_ASSERT_COMMUNITY_TOR_OFF=1.
+    if not HAS_COMMUNITY_TOR_OFF:
+        return (
+            '# Turn-Tor-on button and the follow-on Waiting for Tor / list '
+            'steps are gated off (#626 not detected in app source). Re-run '
+            'gen/build.py on a checkout that includes it, or set '
+            'MAESTRO_ASSERT_COMMUNITY_TOR_OFF=1.\n'
+        )
+    return '''
+# Re-open Community Dojos and tap the Turn Tor on button. Never PAIR.
+- tapOn: { id: "networking_dojo_btn" }
+- extendedWaitUntil:
+    visible: { text: "Browse community Dojos (DojoBay.org)" }
+    timeout: 20000
+    label: "Connect sheet after Remove Dojo"
+- tapOn: "Browse community Dojos (DojoBay.org)"
+- runFlow:
+    when: { visible: { text: "Privacy warning" } }
+    commands:
+      - tapOn: { text: "(?i)^continue$" }
+- runFlow:
+    when:
+      visible: { id: "communityDojoEnableTor" }
+    commands:
+      - tapOn:
+          id: "communityDojoEnableTor"
+          label: "Turn on Tor (communityDojoEnableTor)"
+- runFlow:
+    when:
+      visible: { text: "(?i)^turn on tor$" }
+    commands:
+      - tapOn:
+          text: "(?i)^turn on tor$"
+          label: "Turn on Tor (must not have auto-started)"
+# After Turn on Tor the "Waiting for Tor…" banner may already have been
+# replaced by the directory list (seen on the fixes run). Wait for either,
+# then assert a directory row. Never PAIR.
+- extendedWaitUntil:
+    visible: { text: "Waiting for Tor…|blue" }
+    timeout: 180000
+    label: "Waiting for Tor or the directory list after Turn on Tor"
+- extendedWaitUntil:
+    visible: { id: "communityDojoName", text: "blue" }
+    timeout: 180000
+    label: "Directory row after turning Tor on"
+- takeScreenshot: TOR-S4-list-after-enable
+# Never PAIR. Do not open a listing.
+- back
+- back
+'''
+
+
+def tor_s4_part2_check():
+    # The strict part-2 asserts (Tor-off state shown, Tor not auto-started,
+    # directory not fetched) test #626. They are gated on when the #626
+    # markers are in app source. Gated off: record what the sheet shows, never PAIR.
+    if HAS_COMMUNITY_TOR_OFF:
+        return '# After Remove Dojo with Tor off, Community Dojos must show the Tor-off\n# state (communityDojoTorOff / "Tor is not connected") and must not\n# auto-start Tor. Wait with Maestro, not wait_any (uiautomator dump\n# conflicts with Maestro).\n- extendedWaitUntil:\n    visible: { id: "communityDojoTorOff" }\n    timeout: 8000\n    label: "Community Dojos Tor-off container is showing"\n- assertVisible:\n    id: "communityDojoTorOffTitle"\n    text: "Tor is not connected"\n    label: "Tor is not connected"\n- takeScreenshot: TOR-S4-community-tor-off\n- assertNotVisible:\n    text: "Waiting for Tor…"\n    label: "Must not auto-wait for Tor"\n- assertNotVisible:\n    text: "Connecting via Tor…"\n    label: "Must not auto-connect via Tor"\n- assertNotVisible:\n    text: "(?i)fetching the DojoBay.org directory"\n    label: "Must not auto-fetch the directory"\n- assertNotVisible:\n    text: "blue"\n    label: "Directory list must not load before Turn Tor on"\n# Back to Network: opening the sheet must have left Tor Disabled.\n- back\n- back\n- extendedWaitUntil:\n    visible: { id: "network_tor_status", text: "Disabled" }\n    timeout: 15000\n    label: "Opening Community Dojos did not start Tor"\n- takeScreenshot: TOR-S4-still-disabled\n'
+    return '''# #626 not in this build: strict Tor-off asserts gated off. Observation only.
+- waitForAnimationToEnd: { timeout: 5000 }
+- takeScreenshot: TOR-S4-community-observed
+- extendedWaitUntil:
+    visible: { text: "Waiting for Tor.*|Connecting via Tor.*|blue|Tor is not connected" }
+    timeout: 60000
+    optional: true
+    label: "Observe the Community Dojos sheet with Tor off (no assert, #626 not in build)"
+- takeScreenshot: TOR-S4-community-observed-later
+# Never PAIR. Do not open a listing.
+- back
+- back
+- extendedWaitUntil: { visible: { id: "network_tor_status" }, timeout: 15000 }
+- takeScreenshot: TOR-S4-tor-status-after
+'''
+
+
+# TOR-S4 is generated into qa/maestro/rc3/ (not the default suite ORDER).
+# Part 2 Removes Dojo, so the fixture is no longer paired afterwards.
+# Never PAIR on a real listing. Never confirm Erase all data.
+# The strict Tor-off state looks for "Tor is not connected" /
+# id communityDojoTorOff. The Turn-Tor-on follow-on is gated on #626.
+_TOR_OFF_TEXTS = '||'.join(COMMUNITY_TOR_OFF_TEXTS)
+_TOR_OFF_IDS = '||'.join(COMMUNITY_TOR_OFF_IDS)
+flow('TOR-S4', ['p0','network','tor','dojo','rc3'], 'Paired Disable is refused; after Remove Dojo with Tor off, Community Dojos must not start Tor', '''- runFlow: ../subflows/home.yaml
+- tapOn: { id: "activity_home_menu_network" }
+- extendedWaitUntil:
+    visible: { id: "network_tor_status", text: "Enabled" }
+    timeout: 240000
+# Part 1 (intended): while paired, DISABLE shows the blocked message and
+# Tor stays Enabled. This is a snackbar, not Toast.makeText.
+# /wait/any matches the on-screen text and/or logcat "Toast received with …".
+- tapOn: { id: "networking_tor_btn", text: "DISABLE" }
+# Maestro-native wait: helper ui_dump / wait_any TEXT conflicts with Maestro.
+- extendedWaitUntil:
+    visible: "You won't be able to disable Tor if Dojo is enabled"
+    timeout: 8000
+    label: "You won't be able to disable Tor if Dojo is enabled"
+- takeScreenshot: TOR-S4-paired-refused
+- assertVisible: { id: "network_tor_status", text: "Enabled" }
+# Part 2: Remove Dojo (Remove, never Cancel), turn Tor off, open Community
+# Dojos. Strict: Tor must not auto-start; a Tor-off state must be visible.
+- tapOn: { id: "networking_dojo_btn" }
+- extendedWaitUntil:
+    visible: { text: "Remove Dojo?" }
+    timeout: 15000
+    label: "Remove Dojo confirm (never Cancel, never PAIR, never Erase)"
+- tapOn: { text: "(?i)^remove$", label: "Remove (not Cancel)" }
+# removeDojo() may open the Connect sheet by itself; dismiss with Back.
+- runFlow:
+    when:
+      visible: { text: "Browse community Dojos (DojoBay.org)" }
+    commands:
+      - back
+- extendedWaitUntil: { visible: { id: "network_tor_status" }, timeout: 20000 }
+- tapOn: { id: "networking_tor_btn", text: "(?i)^disable$" }
+- extendedWaitUntil:
+    visible: { id: "network_tor_status", text: "Disabled" }
+    timeout: 30000
+    label: "Tor is off after Remove Dojo"
+- takeScreenshot: TOR-S4-tor-disabled
+- tapOn: { id: "networking_dojo_btn" }
+- extendedWaitUntil:
+    visible: { text: "Browse community Dojos (DojoBay.org)" }
+    timeout: 20000
+    label: "Connect sheet (Dojo removed)"
+- tapOn: "Browse community Dojos (DojoBay.org)"
+- runFlow:
+    when: { visible: { text: "Privacy warning" } }
+    commands:
+      - tapOn: { text: "(?i)^continue$" }
+''' + tor_s4_part2_check() + community_tor_off_follow_on(), known='Part 1 is intended while paired. Part 2 unpairs (Remove Dojo) and then asserts the #626 Tor-off state: Community Dojos must not auto-start Tor. Never taps PAIR. A midway failure must not be recovered by pairing.')
+
+
+# PAYNYM-01 is generated into qa/maestro/rc3/ (not the default suite ORDER).
+# It must be run on an unpaired app so Community Dojos can be opened. Never PAIR
+# on a real listing. Taps the listing name (not "Signed by"): rows no longer
+# expand; every row tap opens the pre-pair dialog.
+flow('PAYNYM-01', ['p1','dojo','paynym','rc3'], 'View on PayNym for the real blue listing: pre-pair opens, inline not-found error, Don\'t pair; never PAIR', '''- runFlow: ../subflows/home.yaml
+- tapOn: { id: "activity_home_menu_network" }
+- extendedWaitUntil: { visible: { id: "network_tor_status" }, timeout: 20000 }
+# Unpaired: Dojo Disabled, then Connect to your Dojo opens the connect sheet.
+- tapOn: { id: "networking_dojo_btn" }
+- extendedWaitUntil:
+    visible: { text: "Browse community Dojos (DojoBay.org)" }
+    timeout: 20000
+    label: "Connect sheet (app must be unpaired)"
+- tapOn: "Browse community Dojos (DojoBay.org)"
+- runFlow:
+    when: { visible: { text: "Privacy warning" } }
+    commands:
+      - tapOn: { text: "(?i)^continue$" }
+- extendedWaitUntil:
+    visible: { text: "blue" }
+    timeout: 180000
+    label: "Real directory list includes blue"
+- takeScreenshot: PAYNYM-01-list
+# Tap the listing name, never the Signed by line (rows do not expand; every
+# row tap opens the pre-pair dialog).
+- tapOn: { id: "communityDojoName", text: "blue", label: "Open blue pre-pair (not Signed by)" }
+- extendedWaitUntil:
+    visible: { text: "Connect this Dojo?" }
+    timeout: 15000
+- assertVisible: "View on PayNym"
+- assertVisible: { text: "(?i)don.t pair" }
+- assertVisible: { text: "(?i)^pair$", label: "PAIR is present and must not be tapped" }
+- takeScreenshot: PAYNYM-01-prepair
+- tapOn: "View on PayNym"
+# The in-flight spinner is proven by tools/paynym_spinner_record.py
+# (PAYNYM-SPINNER-NAV, then screenrecord / screencap without Maestro
+# settle). Do not wait for dojoPairingSignerLinkProgress here: Maestro
+# settle hides the short-lived spinner. Designed failure is the inline
+# error on dojoPairingSignerLinkError (paynym_page_not_found), not a
+# Toast or payNymStatus.
+''' + paynym_not_found_check() + '''- takeScreenshot: PAYNYM-01-after-view
+- tapOn: { text: "(?i)don.t pair", label: "Don't pair (never PAIR)" }
+- extendedWaitUntil:
+    visible: { text: "blue" }
+    timeout: 15000
+    label: "Back on the Community Dojos list"
+- takeScreenshot: PAYNYM-01-dismissed
+- back
+- back
+''', known='Run on an unpaired app so Community Dojos can be opened. Pass: a row tap opens pre-pair, the inline not-found error (dojoPairingSignerLinkError) is shown, Don\'t pair is pressed, and PAIR is never pressed. The spinner is proven off-Maestro by paynym_spinner_record.py. A midway failure must not be recovered by pairing.')
+
+
+# #627 (#288) PIN gate for Export Sentinel Backup and Erase all Sentinel data
+# when the PIN is stored in PinVault. Generated into rc3/ (device checks for
+# the .15 run). Never confirm Erase: only the "No" button on "Are you sure?".
+# The gate pad is LockScreenDialog (PURPOSE_UNLOCK, "Enter current pin code");
+# a wrong PIN shows "Incorrect PIN" on lockScreenText and keeps the pad open.
+GATE_PAD = '''- extendedWaitUntil:
+    visible: { id: "lockScreenText", text: "Enter current pin code" }
+    timeout: 15000
+    label: "PIN gate pad is asked for (#627)"
+'''
+GATE_WRONG = WRONG_PIN = '''- evalScript:
+    script: "${output.wrong = (String(MAESTRO_SENTINEL_PIN).indexOf('13579') === 0) ? '24680' : '13579'}"
+    label: "Pick a 5-digit wrong PIN (never the real one)"
+''' + enter_pin('${output.wrong}', label='Enter a wrong PIN on the gate pad') + '''- extendedWaitUntil:
+    visible: { id: "lockScreenText", text: "Incorrect PIN" }
+    timeout: 30000
+    label: "Wrong PIN rejected: Incorrect PIN, pad stays open"
+'''
+
+flow('PIN-GATE-EXPORT', ['p0','settings','security','pin','rc3'], '#627: with User PIN code on, Export Sentinel Backup asks for the PIN; a wrong PIN is refused; the right PIN opens the export options (then Cancel)', SET + checkbox('User PIN code', True) + scroll_to('Export Sentinel Backup') + '''- tapOn: "Export Sentinel Backup"
+''' + GATE_PAD + '''- assertNotVisible: { text: "Choose export option", label: "No export options before the PIN" }
+''' + GATE_WRONG + '''- assertNotVisible: { text: "Choose export option", label: "Wrong PIN does not open export" }
+''' + enter_pin('${MAESTRO_SENTINEL_PIN}', label='Enter the fixture PIN on the gate pad') + '''- extendedWaitUntil:
+    visible: { text: "Choose export option" }
+    timeout: 60000
+    label: "Right PIN opens the export options"
+- takeScreenshot: PIN-GATE-EXPORT-options
+- assertNotVisible: { id: "lockScreenText", label: "Gate pad closed after success" }
+- tapOn: { text: "(?i)^cancel$", label: "Cancel export (nothing is exported)" }
+- assertNotVisible: { text: "Choose export option" }
+- assertNotVisible: { text: "Add payload password" }
+- assertVisible: "Export Sentinel Backup"
+- runFlow: ../subflows/home_basic.yaml
+- assertVisible: { id: "rvItemCollectionTitle", text: "My Wallet" }
+''')
+
+flow('PIN-GATE-ERASE', ['p0','settings','security','pin','rc3'], '#627: with User PIN code on, Erase all Sentinel data asks for the PIN; wrong PIN and Back do not reach the confirm; the right PIN reaches "Are you sure?" and No is tapped (never Yes)', SET + checkbox('User PIN code', True) + scroll_to('Erase all Sentinel data') + '''- tapOn: "Erase all Sentinel data"
+''' + GATE_PAD + '''- assertNotVisible: { text: "Are you sure?", label: "No erase confirm before the PIN" }
+''' + GATE_WRONG + '''- assertNotVisible: { text: "Are you sure?", label: "Wrong PIN does not reach the erase confirm" }
+- back
+- waitForAnimationToEnd: { timeout: 3000 }
+- assertNotVisible: { id: "lockScreenText", label: "Back closes the gate pad" }
+- assertNotVisible: { text: "Are you sure?", label: "Back from the pad does not erase or confirm" }
+- assertVisible: "Erase all Sentinel data"
+- takeScreenshot: PIN-GATE-ERASE-after-back
+- tapOn: "Erase all Sentinel data"
+''' + GATE_PAD + enter_pin('${MAESTRO_SENTINEL_PIN}', label='Enter the fixture PIN on the gate pad') + '''- extendedWaitUntil:
+    visible: { text: "Are you sure?" }
+    timeout: 60000
+    label: "Right PIN reaches the erase confirm (stop here)"
+- assertVisible: "All collections will be erased, Dojo/server disconnected and settings reset"
+- takeScreenshot: PIN-GATE-ERASE-confirm
+- tapOn: { text: "^No$", label: "No (NEVER Yes)" }
+- waitForAnimationToEnd: { timeout: 3000 }
+- assertNotVisible: { text: "Are you sure?" }
+- assertVisible: "Erase all Sentinel data"
+- runFlow: ../subflows/home_basic.yaml
+- assertVisible: { id: "rvItemCollectionTitle", text: "My Wallet" }
+- assertVisible: { id: "rvItemCollectionTitle", text: "Cold Storage" }
+''', known='Never tap Yes on the erase confirm.')
+
+# Navigation only, for the busy-overlay / double-submit check: open the gate
+# pad for Export and type the fixture PIN WITHOUT the check mark. The box-side
+# tools/pin_gate_busy.py then double-taps the check mark under screenrecord.
+flow('PIN-GATE-BUSY-NAV', ['settings','security','pin','rc3'], '#627 busy check, navigation: gate pad open with the PIN typed, check mark not tapped', SET + checkbox('User PIN code', True) + scroll_to('Export Sentinel Backup') + '''- tapOn: "Export Sentinel Backup"
+''' + GATE_PAD + enter_pin('${MAESTRO_SENTINEL_PIN}', confirm=False, label='Type the fixture PIN, do not confirm') + '''- assertVisible: { id: "tconfirm", label: "Check mark ready (not tapped)" }
 ''')

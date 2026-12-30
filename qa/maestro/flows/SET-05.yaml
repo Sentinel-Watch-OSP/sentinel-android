@@ -22,9 +22,14 @@ properties:
 - extendedWaitUntil: { visible: { id: "importPasswordInput" }, timeout: 15000 }
 - tapOn: { id: "importPasswordInput" }
 - inputText: "definitely-the-wrong-password"
+- hideKeyboard
+- scrollUntilVisible:
+    element: { id: "importStartBtn" }
+    direction: DOWN
+    timeout: 10000
 - tapOn: { id: "importStartBtn" }
 - extendedWaitUntil:
-    visible: { text: "Incorrect password, please try again\\." }
+    visible: { text: "Incorrect password, please try again\\.?" }
     timeout: 60000
 - runFlow: { when: { notVisible: { id: "lockScreenText" } }, commands: [ { takeScreenshot: { path: SET-05-wrong-password, optional: true } } ] }
 - assertNotVisible: { text: "Imported.*" }

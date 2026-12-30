@@ -24,6 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 
@@ -161,14 +162,22 @@ internal fun installPickerDocumentsProvider(context: android.content.Context): P
 internal class PickerDocumentsProvider : DocumentsProvider() {
     val live = LinkedHashMap<String, ByteArray>()
     val deletedIds = ArrayList<String>()
+    val openedModes = ArrayList<String>()
+    private val files = HashMap<String, File>()
     var failDelete = false
 
     override fun onCreate(): Boolean = true
 
     fun put(id: String, bytes: ByteArray): Uri {
         live[id] = bytes
+        files[id] = File.createTempFile("sentinel-picker-$id-", ".tmp").apply {
+            writeBytes(bytes)
+            deleteOnExit()
+        }
         return DocumentsContract.buildDocumentUri(PICKER_AUTHORITY, id)
     }
+
+    fun documentBytes(id: String): ByteArray = files.getValue(id).readBytes()
 
     override fun queryRoots(projection: Array<out String>?): Cursor =
         MatrixCursor(arrayOf(DocumentsContract.Root.COLUMN_ROOT_ID))
@@ -190,11 +199,26 @@ internal class PickerDocumentsProvider : DocumentsProvider() {
         documentId: String,
         mode: String,
         signal: CancellationSignal?,
-    ): ParcelFileDescriptor = throw UnsupportedOperationException("open")
+    ): ParcelFileDescriptor {
+        openedModes += mode
+        require(mode == "w" || mode == "rwt")
+        val truncation = if (mode == "rwt") {
+            ParcelFileDescriptor.MODE_TRUNCATE
+        } else {
+            0
+        }
+        return ParcelFileDescriptor.open(
+            files.getValue(documentId),
+            ParcelFileDescriptor.MODE_READ_WRITE or truncation,
+        )
+    }
 
     override fun deleteDocument(documentId: String) {
         if (failDelete) throw IOException("provider refused")
-        if (live.remove(documentId) == null) throw FileNotFoundException(documentId)
+        val backing = files[documentId] ?: throw FileNotFoundException(documentId)
+        if (!backing.delete()) throw IOException("backing delete failed")
+        files.remove(documentId)
+        live.remove(documentId)
         deletedIds.add(documentId)
     }
 }

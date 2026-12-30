@@ -5,7 +5,14 @@ import com.samourai.sentinel.core.ConnectionIndicator
 import com.samourai.sentinel.core.DojoContact
 import com.samourai.sentinel.core.DojoReachability
 import com.samourai.sentinel.core.SentinelState
+import com.samourai.sentinel.core.SyncRoundSignal
 import com.samourai.sentinel.core.SyncState
+import com.samourai.sentinel.core.SyncStateBus
+import com.samourai.sentinel.core.access.AccessFactory
+import com.samourai.sentinel.core.access.PayloadLockedException
+import com.samourai.sentinel.core.access.PayloadSession
+import com.samourai.sentinel.core.access.payloadIoDecision
+import com.samourai.sentinel.core.access.PayloadIoDecision
 import com.samourai.sentinel.data.PubKeyCollection
 import com.samourai.sentinel.data.repository.CollectionRepository
 import com.samourai.sentinel.data.repository.ExchangeRateRepository
@@ -17,6 +24,7 @@ import com.samourai.sentinel.data.repository.TransactionsRepository
 import com.samourai.sentinel.data.repository.syncFailureKind
 import com.samourai.sentinel.tor.EnumTorState
 import com.samourai.sentinel.tor.SentinelTorManager
+import com.samourai.sentinel.tor.TorLivenessPhase
 import com.samourai.sentinel.tor.TorState
 import com.samourai.sentinel.ui.utils.Preferences
 import com.samourai.sentinel.ui.utils.PrefsUtil
@@ -69,8 +77,14 @@ class HomeViewModel : ViewModel() {
     private var netWorkJobs: ArrayList<Job?> = arrayListOf()
     private val prefsUtil: PrefsUtil by inject(PrefsUtil::class.java)
 
-    /** Single source of truth for the sync lifecycle. */
-    private val syncState: MutableLiveData<SyncState> = MutableLiveData(SyncState.Idle)
+    /**
+     * Single source of truth for the sync lifecycle - since #679 the
+     * process-wide SyncStateBus, so the send screen can hold selection
+     * verdicts rendered against a mid-round dao read until the round
+     * ends. Every post below is unchanged; the bus only widens the
+     * audience.
+     */
+    private val syncState: MutableLiveData<SyncState> = SyncStateBus.syncState
 
     fun syncState(): LiveData<SyncState> = syncState
 
@@ -135,7 +149,61 @@ class HomeViewModel : ViewModel() {
     @Volatile
     private var autoRetryPending = false
 
+    /**
+     * #787: a round stopped because the idle lock paused payload IO.
+     * It is not a failure and it is not retried until a fresh unlock.
+     */
+    @Volatile
+    private var resumeSyncAfterUnlock = false
+
+    private val payloadJob = object : PayloadSession.Job {
+        override val name = "home-sync"
+        override fun pauseForIdleLock() {
+            // Rounds read the session flag between collections.
+        }
+        override fun resumeAfterUnlock() {
+            onPayloadSessionResumed()
+        }
+    }
+
+    private fun payloadPaused(): Boolean =
+        payloadIoDecision(AccessFactory.getInstance(null).payloadSession.isPaused) ==
+            PayloadIoDecision.WAIT_FOR_UNLOCK
+
+    private fun deferSyncForLock() {
+        resumeSyncAfterUnlock = true
+        syncRerunPending = false
+        autoRetryPending = false
+    }
+
+    /**
+     * #787: after a fresh unlock, persist any collection write the lock
+     * deferred, then run a round only if one was waiting. A quiet unlock
+     * does not invent a failure or a retry.
+     */
+    private fun onPayloadSessionResumed() {
+        val refresh = AccessFactory.getInstance(null).payloadSession.consumeRefreshPending()
+        val deferred = resumeSyncAfterUnlock
+        resumeSyncAfterUnlock = false
+        viewModelScope.launch {
+            repository.flushDeferredPersist()
+            if (!deferred && !refresh) return@launch
+            if (payloadPaused()) {
+                resumeSyncAfterUnlock = true
+                return@launch
+            }
+            lastRoundSignature = null
+            launchSyncRound(ArrayList(repository.collectionsSnapshot()))
+        }
+    }
+
     private fun launchSyncRound(collections: ArrayList<PubKeyCollection>) {
+        // #787: do not start a round, and do not post a failure, while the
+        // payload key is cleared. Unlock resumes a deferred round.
+        if (payloadPaused()) {
+            deferSyncForLock()
+            return
+        }
         // #175: choke point for every auto arm (observeTor ON re-arm,
         // trailing re-run, getCollections). No collections and no endpoint
         // means no work exists that needs Tor: Idle, never a WaitingForTor
@@ -213,8 +281,10 @@ class HomeViewModel : ViewModel() {
                 // .onion host via system DNS (38 UHE, capture 1010-133246,
                 // all pre-T100). On timeout: un-stamp the signature so the
                 // observeTor() ready re-arm is not signature-skipped.
+                // #648: verified liveness, not the cached snapshot. A resume
+                // check or a Renew is waited out before the first request.
                 if (SentinelState.isTorRequired() &&
-                    !SentinelTorManager.awaitTorReady(TOR_READY_TIMEOUT_MS)
+                    !SentinelTorManager.awaitTorLive(TOR_READY_TIMEOUT_MS)
                 ) {
                     lastRoundSignature = null
                     // No fetch, so no own write is in flight. A later
@@ -234,7 +304,9 @@ class HomeViewModel : ViewModel() {
                 // the guard state of its successor.
                 if (syncRound === self) {
                     syncRound = null
-                    if (syncRerunPending) {
+                    if (payloadPaused()) {
+                        deferSyncForLock()
+                    } else if (syncRerunPending) {
                         syncRerunPending = false
                         maybeTrailingRerun()
                     }
@@ -334,9 +406,22 @@ class HomeViewModel : ViewModel() {
      */
     private val blockedMarksObserver = Observer<Unit> { updateBalance() }
 
+    /**
+     * #648: verification or Renew finished. A standing transport failure
+     * from before it gets one quiet round, and a deferred round is not
+     * left waiting on a state emission that will not come.
+     */
+    private val livenessObserver = Observer<TorLivenessPhase> { phase ->
+        if (phase == TorLivenessPhase.LIVE && SentinelState.isTorRequired()) {
+            maybeQuietResync()
+        }
+    }
+
     init {
+        AccessFactory.getInstance(null).payloadSession.register(payloadJob)
         load()
         observeTor()
+        SentinelTorManager.getLivenessPhaseLiveData().observeForever(livenessObserver)
         // #184: pairing/unpairing and the Tor toggle re-render the dot.
         // observeForever needs the main thread; ViewModel creation is main.
         prefsUtil.addListener(prefsListener)
@@ -346,6 +431,12 @@ class HomeViewModel : ViewModel() {
     }
 
     override fun onCleared() {
+        // Same lifetime as the other forever observers. A cleared Home
+        // must not keep writing the banner from later Tor ticks.
+        torClimbObserver?.let { SentinelTorManager.getTorStateLiveData().removeObserver(it) }
+        torClimbObserver = null
+        AccessFactory.getInstance(null).payloadSession.unregister(payloadJob)
+        SentinelTorManager.getLivenessPhaseLiveData().removeObserver(livenessObserver)
         endpointPoke.removeObserver(endpointKick)
         UtxoMetaUtil.blockedChanges.removeObserver(blockedMarksObserver)
         prefsUtil.removeListener(prefsListener)
@@ -366,7 +457,17 @@ class HomeViewModel : ViewModel() {
 
     private var lastReachability: DojoContact = DojoContact.Unknown
 
-    private val reachabilityListener: (DojoContact) -> Unit = { next ->
+    private val reachabilityListener: (DojoContact) -> Unit = { snapshot ->
+        onDojoReachability(snapshot)
+    }
+
+    /**
+     * [snapshot] is ignored: [DojoReachability.current] is authoritative.
+     * A stale dispatched Unreachable must not replace a newer Reachable
+     * in [lastReachability] or the indicator poke (#779).
+     */
+    internal fun onDojoReachability(@Suppress("UNUSED_PARAMETER") snapshot: DojoContact) {
+        val next = DojoReachability.current
         val previous = lastReachability
         lastReachability = next
         reachabilityPoke.postValue(next)
@@ -419,15 +520,23 @@ class HomeViewModel : ViewModel() {
     }
 
     private fun maybeQuietResync() {
-        val torReady = !SentinelState.isTorRequired() || SentinelTorManager.isTorReady()
+        // #648: a quiet round needs verified liveness too.
+        val torReady = !SentinelState.isTorRequired() || SentinelTorManager.isTorLive()
         if (!QuietResync.shouldStart(syncState.value, torReady, syncRound?.isActive == true)) return
         fetchBalance(userInitiated = false)
     }
 
     private fun load() {
         viewModelScope.launch {
+            if (payloadPaused()) {
+                // Wait for unlock. An empty read here is not a damaged file.
+                deferSyncForLock()
+                return@launch
+            }
             try {
                 repository.read()
+            } catch (e: PayloadLockedException) {
+                deferSyncForLock()
             } catch (e: Exception) {
                 Timber.e(e)
                 // Do NOT report this as a generic network error; it means the
@@ -443,12 +552,17 @@ class HomeViewModel : ViewModel() {
     }
 
     /**
-     * Reflects Tor bootstrap progress into the sync state so the indicator can
-     * show real progress rather than an indefinite spinner.
+     * Reflects Tor bootstrap progress into the sync state so the banner
+     * label can show the percent. The circle stays indeterminate (#820):
+     * a determinate arc freezes between ticks, and the first percent used
+     * to lock it there.
      */
+    private var torClimbObserver: Observer<TorState>? = null
+
     private fun observeTor() {
         if (!SentinelState.isTorRequired()) return
-        SentinelTorManager.getTorStateLiveData().observeForever { torState ->
+        if (torClimbObserver != null) return
+        val observer = Observer<TorState> { torState ->
             when (torState.state) {
                 EnumTorState.STARTING -> {
                     // #175: bootstrap progress is only banner-worthy when
@@ -469,6 +583,19 @@ class HomeViewModel : ViewModel() {
                     }
                 }
                 EnumTorState.ON -> {
+                    // #820: the climb is On{n%}, not STARTING (that state is
+                    // always 0). Refresh the label on a banner that is
+                    // already waiting. Do not open the banner from here,
+                    // and do not treat n<100 as ready: the await below is
+                    // still boot=100 plus the SOCKS listener.
+                    // Main-thread observer. value= applies before we return,
+                    // so the next ON tick reads this percent. postValue can
+                    // still be queued and land a tick late, or be replaced.
+                    // The banner stays WaitingForTor: this does not open it
+                    // and does not mark Tor ready.
+                    publishBootstrapLabel(syncState.value, torState.progressIndicator) { next ->
+                        syncState.value = next
+                    }
                     // #135: re-arm rounds deferred during the climb. The
                     // readiness check must be the AWAIT poll, not a
                     // synchronous isTorReady(): the boot=100 STATE emission
@@ -485,7 +612,7 @@ class HomeViewModel : ViewModel() {
                     // deprecated scope-less CoroutineContext launch and
                     // failed the compile gate (HomeViewModel.kt:218).
                     viewModelScope.launch {
-                        if (SentinelTorManager.awaitTorReady()) {
+                        if (SentinelTorManager.awaitTorLive()) {
                             val snapshot = repository.collectionsSnapshot()
                             // Tor re-ready is not a list emission, so the
                             // own-write gate does not apply.
@@ -504,6 +631,8 @@ class HomeViewModel : ViewModel() {
                 EnumTorState.STOPPING -> Unit
             }
         }
+        torClimbObserver = observer
+        SentinelTorManager.getTorStateLiveData().observeForever(observer)
     }
 
     fun getCollections(): LiveData<ArrayList<PubKeyCollection>> {
@@ -587,6 +716,10 @@ class HomeViewModel : ViewModel() {
         collections: ArrayList<PubKeyCollection>,
         round: Job?
     ) = coroutineScope {
+        if (payloadPaused()) {
+            deferSyncForLock()
+            return@coroutineScope
+        }
         // #429 row state is the only network match, and it is symmetric:
         // testnet collections drop out of a mainnet round, mainnet
         // collections drop out of a testnet round. Read at execute
@@ -631,6 +764,9 @@ class HomeViewModel : ViewModel() {
         // syncState.value in the finally block would still see "Syncing" and
         // clobber the real terminal state.
         var resolved = false
+        // #702: stamp the round live - send stays quiet on any refusal
+        // judged against a UTXO pool this round is about to rewrite.
+        SyncRoundSignal.begin()
         syncState.postValue(SyncState.Syncing(done = 0, total = scoped.total))
 
         // Informational only: annotates the banner, never cancels the sync.
@@ -643,7 +779,14 @@ class HomeViewModel : ViewModel() {
 
         try {
             var dojoDown = false
+            var pausedForLock = false
             inRound.forEach { collection ->
+                if (pausedForLock) return@forEach
+                if (payloadPaused()) {
+                    pausedForLock = true
+                    deferSyncForLock()
+                    return@forEach
+                }
                 if (dojoDown) {
                     // The onion already failed. Another wallet call would
                     // wait out the same connect. Count it and hide its coins.
@@ -663,6 +806,10 @@ class HomeViewModel : ViewModel() {
                         )
                         if (result.kind == SyncFailureKind.TRANSPORT) dojoDown = true
                     }
+                } catch (e: PayloadLockedException) {
+                    pausedForLock = true
+                    deferSyncForLock()
+                    return@forEach
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -679,6 +826,17 @@ class HomeViewModel : ViewModel() {
                     )
                 )
                 updateBalance()
+            }
+
+            if (pausedForLock) {
+                // Not a terminal failure. Unlock starts the round again.
+                resolved = true
+                if (round == null || syncRound === round) {
+                    if (syncState.value is SyncState.Syncing || syncState.value is SyncState.WaitingForTor) {
+                        syncState.postValue(SyncState.Idle)
+                    }
+                }
+                return@coroutineScope
             }
 
             // #475 completion gate: no Success until every round-scoped
@@ -712,6 +870,8 @@ class HomeViewModel : ViewModel() {
             applyTerminal(SyncRoundTerminal.Kind.COLLECTIONS, decision)
             resolved = true
         } finally {
+            // #702: round over - the verdict may speak again.
+            SyncRoundSignal.end()
             Timber.i("sync round end: syncCollections")
             slowWatchdog.cancel()
             // Guaranteed to run, so the UI can never be left mid-sync.
@@ -721,6 +881,15 @@ class HomeViewModel : ViewModel() {
             // Syncing ("Sync interrupted." on routine refresh).
             // round == null: caller had no identity - today's behavior.
             if (!resolved && (round == null || syncRound === round)) {
+                if (payloadPaused() || resumeSyncAfterUnlock) {
+                    // #787: the lock interrupted the round. Wait for unlock.
+                    // Do not post "Sync interrupted." and do not retry with
+                    // no key.
+                    deferSyncForLock()
+                    if (syncState.value is SyncState.Syncing || syncState.value is SyncState.WaitingForTor) {
+                        syncState.postValue(SyncState.Idle)
+                    }
+                }
                 // #287: an interrupted live round must not keep the
                 // pre-stamped signature either. A superseded round
                 // (syncRound !== round) does not touch it. The block
@@ -806,6 +975,8 @@ class HomeViewModel : ViewModel() {
             // recompute reads the prefs fresh at dispatch time.
             mediator.addSource(endpointPoke) { recompute(null) }
             mediator.addSource(reachabilityPoke) { recompute(null) }
+            // #648: a resume check or a Renew turns the dot yellow.
+            mediator.addSource(SentinelTorManager.getLivenessPhaseLiveData()) { recompute(null) }
         }
     }
 
@@ -834,6 +1005,7 @@ class HomeViewModel : ViewModel() {
             torProgress = tor.progressIndicator,
             endpointEnabled = prefsUtil.isAPIEndpointEnabled(),
             reachability = DojoReachability.current,
+            torVerifying = SentinelTorManager.getLivenessPhase() != TorLivenessPhase.LIVE,
         )
     }
 
@@ -846,6 +1018,10 @@ class HomeViewModel : ViewModel() {
     }
 
     fun fetchBalance(userInitiated: Boolean = false) {
+        if (payloadPaused()) {
+            deferSyncForLock()
+            return
+        }
         if (prefsUtil.apiEndPoint == null) {
             if (userInitiated) {
                 // A human pull-to-refresh keeps the loud, honest red -
@@ -891,7 +1067,7 @@ class HomeViewModel : ViewModel() {
             // #135: no fetch (rates included) before full readiness - see
             // launchSyncRound. Deferred rounds are re-armed by observeTor().
             if (SentinelState.isTorRequired() &&
-                !SentinelTorManager.awaitTorReady(TOR_READY_TIMEOUT_MS)
+                !SentinelTorManager.awaitTorLive(TOR_READY_TIMEOUT_MS)
             ) {
                 lastRoundSignature = null
                 // Same as launchSyncRound: a deferral is recovered by
@@ -962,6 +1138,8 @@ class HomeViewModel : ViewModel() {
             val slowWatchdog: Job? = if (inRound.isEmpty()) {
                 null
             } else {
+                // #702: same live stamp, balance round.
+                SyncRoundSignal.begin()
                 syncState.postValue(SyncState.Syncing(done = 0, total = scoped.total))
                 // Informational only - no timeout, since Tor can legitimately be slow.
                 launch {
@@ -974,7 +1152,14 @@ class HomeViewModel : ViewModel() {
 
             try {
                 var dojoDown = false
+                var pausedForLock = false
                 inRound.forEach { collection ->
+                    if (pausedForLock) return@forEach
+                    if (payloadPaused()) {
+                        pausedForLock = true
+                        deferSyncForLock()
+                        return@forEach
+                    }
                     if (dojoDown) {
                         markDojoDown(collection, ledger)
                     } else try {
@@ -988,6 +1173,10 @@ class HomeViewModel : ViewModel() {
                             )
                             if (result.kind == SyncFailureKind.TRANSPORT) dojoDown = true
                         }
+                    } catch (e: PayloadLockedException) {
+                        pausedForLock = true
+                        deferSyncForLock()
+                        return@forEach
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -1005,12 +1194,22 @@ class HomeViewModel : ViewModel() {
                     )
                 }
 
+                if (pausedForLock) {
+                    resolved = true
+                    if (syncState.value is SyncState.Syncing || syncState.value is SyncState.WaitingForTor) {
+                        syncState.postValue(SyncState.Idle)
+                    }
+                    return@launch
+                }
+
                 // #475 completion gate - see gateTxHistory. Off-network
                 // ids are not in [inRound], so they cannot miss the gate.
                 gateTxHistory(inRound, ledger)
 
                 try {
                     feeRepository.getDynamicFees()
+                } catch (e: PayloadLockedException) {
+                    deferSyncForLock()
                 } catch (e: Exception) {
                     Timber.e(e)
                 }
@@ -1036,10 +1235,15 @@ class HomeViewModel : ViewModel() {
                 applyTerminal(SyncRoundTerminal.Kind.BALANCE, decision)
                 resolved = true
             } finally {
+                // #702: round over - the verdict may speak again.
+                SyncRoundSignal.end()
                 val roundIsSelf = syncRound === self
                 if (roundIsSelf) {
                     syncRound = null
-                    if (autoRetryPending) {
+                    if (payloadPaused() || resumeSyncAfterUnlock) {
+                        // #787: wait for unlock. Do not retry with no key.
+                        deferSyncForLock()
+                    } else if (autoRetryPending) {
                         autoRetryPending = false
                         syncRerunPending = false
                         // Give the circuit a moment; the retry re-fetches
@@ -1062,7 +1266,12 @@ class HomeViewModel : ViewModel() {
                 // superseded round's Failed flashed over its successor's
                 // Syncing ("Sync interrupted." on routine refresh).
                 if (!resolved && roundIsSelf) {
-                    syncState.postValue(SyncState.Failed("Sync interrupted.", retryable = true))
+                    if (payloadPaused() || resumeSyncAfterUnlock) {
+                        deferSyncForLock()
+                        syncState.postValue(SyncState.Idle)
+                    } else {
+                        syncState.postValue(SyncState.Failed("Sync interrupted.", retryable = true))
+                    }
                 }
             }
         }

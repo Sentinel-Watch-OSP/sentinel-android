@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Static neutral palette for the Tasks screens. No Sentinel colors. -->
+<resources>
+    <color name="tasks_icon_background">#00796B</color>
+    <color name="tasks_primary">#006A60</color>
+    <color name="tasks_on_primary">#FFFFFF</color>
+    <color name="tasks_primary_container">#9EF2E4</color>
+    <color name="tasks_on_primary_container">#00201C</color>
+    <color name="tasks_secondary_container">#CCE8E2</color>
+    <color name="tasks_background">#FAFDFB</color>
+    <color name="tasks_surface">#FAFDFB</color>
+    <color name="tasks_on_surface">#191C1B</color>
+    <color name="tasks_surface_variant">#DAE5E1</color>
+    <color name="tasks_surface_tonal">#E8F0ED</color>
+    <color name="tasks_on_surface_variant">#3F4946</color>
+    <color name="tasks_outline">#6F7977</color>
+    <color name="tasks_error">#BA1A1A</color>
+    <color name="tasks_priority_high">#BA1A1A</color>
+    <color name="tasks_priority_medium">#B26A00</color>
+    <color name="tasks_priority_low">#2F62A8</color>
+    <color name="tasks_entry_window">#FAFDFB</color>
+</resources>

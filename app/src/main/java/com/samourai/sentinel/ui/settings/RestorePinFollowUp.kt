@@ -1,8 +1,11 @@
 package com.samourai.sentinel.ui.settings
 
+import com.samourai.sentinel.core.access.AccessFactory
 import com.samourai.sentinel.core.access.PinVault
+import com.samourai.sentinel.data.db.LegacySentinelDat
 import com.samourai.sentinel.data.db.PayloadRecord
 import org.json.JSONObject
+import timber.log.Timber
 
 /**
  * #420: what to tell the user about a PIN after a Sentinel restore succeeds.
@@ -68,15 +71,27 @@ internal fun restorePinFollowUp(
  * take the "already unlocked" arm of [PinVault.enable]: the caller
  * only reaches here when [isKeylessInstall] is true, so an existing
  * device PIN is not wrapped again.
+ *
+ * #817: [legacySentinel] is the old `sentinel.dat`, when the caller
+ * has one. It is encrypted with the new data key and kept, so a PIN
+ * does not leave that file in the clear. The vault must be the process
+ * [AccessFactory]: the data key is read from there after [PinVault.enable].
  */
 internal fun enablePinOnKeylessInstall(
     vault: PinVault,
     pin: String,
     records: List<PayloadRecord> = emptyList(),
+    legacySentinel: LegacySentinelDat? = null,
 ) {
     vault.enable(pin)
     if (!vault.upgradeExisting(records)) {
         throw IllegalStateException("Could not update saved payloads")
     }
     vault.markPayloadsCurrent()
+    val key = AccessFactory.getInstance(null).dataKey
+    if (legacySentinel != null && key != null && key.isNotEmpty()) {
+        if (!legacySentinel.protect(key)) {
+            Timber.w("Could not protect the old wallet file")
+        }
+    }
 }

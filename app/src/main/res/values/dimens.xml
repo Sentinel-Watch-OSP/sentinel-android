@@ -44,4 +44,10 @@
     <dimen name="mpm_popup_menu_item_section_label_margin_bottom">8dp</dimen>
     <dimen name="mpm_popup_menu_item_section_separator_height">0.5dp</dimen>
     <dimen name="mpm_popup_menu_item_section_separator_margin_vertical">8dp</dimen>
+
+    <!-- Tx diagram connector strip: 40dp on narrow phones, so the
+         text columns keep as much room as they can for 8-decimal
+         amounts and long sats strings. Wider breakpoints
+         (values-w400dp, values-w480dp) lengthen the arms. -->
+    <dimen name="tx_diagram_links_width">40dp</dimen>
 </resources>

@@ -22,8 +22,10 @@ import com.samourai.sentinel.data.Utxo
 import com.samourai.sentinel.data.repository.LabelRepository
 import com.samourai.sentinel.data.repository.UtxoLabelView
 import com.samourai.sentinel.data.whirlpool.CoinLabel
+import com.samourai.sentinel.ui.utils.PrefsUtil
+import com.samourai.sentinel.ui.utils.ZebraStripedAddress
 import com.samourai.sentinel.ui.views.GenericBottomSheet
-import com.samourai.sentinel.util.MonetaryUtil
+import com.samourai.sentinel.util.StreetModeDisplay
 import com.samourai.sentinel.util.UtxoMetaUtil
 import org.koin.java.KoinJavaComponent.inject
 
@@ -52,6 +54,8 @@ class CoinPickerBottomSheet : GenericBottomSheet() {
 
     private val viewModel: SendViewModel by viewModels(ownerProducer = { requireParentFragment() })
     private val labelRepository: LabelRepository by inject(LabelRepository::class.java)
+    // #643: street mode masks every amount the sheet renders.
+    private val prefsUtil: PrefsUtil by inject(PrefsUtil::class.java)
 
     private val selected = linkedSetOf<String>()
     private var pool: List<Utxo> = emptyList()
@@ -62,6 +66,7 @@ class CoinPickerBottomSheet : GenericBottomSheet() {
     private lateinit var coSpendWarning: TextView
     private lateinit var empty: TextView
     private lateinit var confirmBtn: MaterialButton
+    private lateinit var autoBtn: MaterialButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,7 +120,8 @@ class CoinPickerBottomSheet : GenericBottomSheet() {
                 toast(R.string.coin_picker_selection_refused)
             }
         }
-        view.findViewById<MaterialButton>(R.id.coinPickerAutoBtn).setOnClickListener {
+        autoBtn = view.findViewById(R.id.coinPickerAutoBtn)
+        autoBtn.setOnClickListener {
             viewModel.clearPinnedSelection()
             dismiss()
         }
@@ -159,7 +165,9 @@ class CoinPickerBottomSheet : GenericBottomSheet() {
             getString(
                 R.string.coin_picker_mode_pinned,
                 chosen.size,
-                MonetaryUtil.getInstance().getBTCDecimalFormat(total)
+                StreetModeDisplay.formatBalance(
+                    total, prefsUtil.balanceDisplayMode, prefsUtil.streetMode == true
+                )
             )
         }
         val storedLabels = coinLabels.mapValues { it.value.label }
@@ -170,6 +178,13 @@ class CoinPickerBottomSheet : GenericBottomSheet() {
         confirmBtn.text = getString(R.string.coin_picker_confirm, chosen.size)
         confirmBtn.isEnabled = chosen.isNotEmpty()
         confirmBtn.alpha = if (chosen.isNotEmpty()) 1f else 0.6f
+        // #612: with nothing pinned, selection is already automatic. The
+        // button did nothing then, but tapping it sometimes seemed to fix a
+        // stuck compose (time in the sheet let a sync recompose). Retry on
+        // the send screen is the way to compose again now.
+        val canClear = viewModel.canClearPinnedSelection
+        autoBtn.isEnabled = canClear
+        autoBtn.alpha = if (canClear) 1f else 0.6f
         adapter.notifyDataSetChanged()
     }
 
@@ -205,9 +220,18 @@ class CoinPickerBottomSheet : GenericBottomSheet() {
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val utxo = pool[position]
             val blocked = UtxoMetaUtil.has(utxo)
-            holder.amount.text =
-                "${MonetaryUtil.getInstance().getBTCDecimalFormat(utxo.value ?: 0L)} BTC"
-            holder.address.text = utxo.addr ?: ""
+            // #643: the row amount follows the wallet's display selection,
+            // street mode masking it with everything else on the screen.
+            holder.amount.text = StreetModeDisplay.formatBalance(
+                utxo.value ?: 0L, prefsUtil.balanceDisplayMode, prefsUtil.streetMode == true
+            )
+            // #713: the coin the user is about to spend - wrap the
+            // full address and stripe it, bound fresh on every bind
+            // so spans never ride a recycled row. The confirm path
+            // still keys off the utxo itself, not this text.
+            holder.address.text = ZebraStripedAddress.stripe(
+                holder.address.context, utxo.addr.orEmpty()
+            )
             holder.check.isChecked = !blocked && selected.contains(CoinSelection.keyOf(utxo))
             holder.check.isEnabled = !blocked
             holder.itemView.alpha = if (blocked) 0.45f else 1f

@@ -102,6 +102,18 @@ class TokenAuthenticator(private val apiService: ApiService) : Authenticator {
             return null
         }
 
+        // #709: the refresh took a while, and the user may have re-paired
+        // meanwhile. The token read above belongs to the pairing that is
+        // current now, so it goes only to a request that still targets
+        // that Dojo. Read the token first, then check the origin: a
+        // re-pair clears the tokens before it moves the endpoint, so a
+        // request that passes this check was not sent a newer pairing's
+        // token. Fail closed, the same as the gate above.
+        if (!isDojoTarget(runCatching { apiService.getAPIUrl() }.getOrNull(), response.request.url)) {
+            Timber.w("TokenAuthenticator: Dojo endpoint changed during re-auth; declining to retry")
+            return null
+        }
+
         // Rebuild the request with the NEW token so OkHttp retries it.
         val url = response.request.url.newBuilder()
             .removeAllQueryParameters("at")

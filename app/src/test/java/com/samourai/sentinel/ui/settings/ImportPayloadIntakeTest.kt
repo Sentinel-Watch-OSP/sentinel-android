@@ -39,6 +39,35 @@ class ImportPayloadIntakeTest {
     }
 
     @Test
+    fun `a valid backup over one megabyte is accepted and over five is too large`() {
+        // #555 review M1: no silent 1 MB refusal behind the 5 MB intake cap.
+        val big = "{\"time\":1700000000,\"payload\":\"" + "A".repeat(1_500_000) + "\"}"
+        assertTrue(big.length > 1_000_000)
+        assertTrue(big.length <= ImportLimits.BACKUP_MAX_BYTES)
+        assertTrue(importPayloadAccepted(big))
+        assertEquals(ImportPayloadIntake.Accept(big), intakeImportPayload(big))
+        assertEquals(ImportScanDecision.Accept(big), decideImportScan(big))
+
+        val atCap = "{\"payload\":\"" +
+            "A".repeat(ImportLimits.BACKUP_MAX_BYTES - """{"payload":""}""".length) + "\"}"
+        assertEquals(ImportLimits.BACKUP_MAX_BYTES, atCap.length)
+        assertTrue(importPayloadAccepted(atCap))
+
+        val over = atCap + " "
+        assertEquals(ImportPayloadIntake.TooLarge, intakeImportPayload(over))
+        assertEquals(ImportScanDecision.TooLarge, decideImportScan(over))
+    }
+
+    @Test
+    fun `deeply nested text is still not an accepted backup at any size`() {
+        val deep = "{\"payload\":" + "[".repeat(10_000) + "]".repeat(10_000) + "}"
+        assertFalse(importPayloadAccepted(deep))
+        assertEquals(ImportScanDecision.Unrecognized, decideImportScan(deep))
+        val wide = "{\"payload\":" + "[".repeat(33) + "]".repeat(33) + "}"
+        assertFalse(importPayloadAccepted(wide))
+    }
+
+    @Test
     fun `an accepted scan is the same text paste would validate`() {
         val samples = listOf(
             """{"external":true,"payload":"pairing-content"}""",

@@ -24,13 +24,14 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * The Network screen's Dojo and Dojo Bay rows:
- * - At rest the Dojo status sits right under "Dojo Full Node", beside the
+ * - The Dojo status sits right under "Dojo Full Node", beside the
  *   buttons, with no blank line between them, paired ("Change / Disable"
- *   on two lines) or not. A burst label moves under the buttons, across
- *   the column (#488), and back again.
+ *   on two lines) or not. #720: a burst label stays in that same title
+ *   column, rather than jumping under the buttons.
  * - The Dojo Bay row shows Dojo Bay's logo in the status column the other
  *   rows use, where it used to have an empty 64dp gap.
  */
@@ -64,7 +65,7 @@ class NetworkRowsLayoutTest {
     }
 
     @Test
-    fun `the Dojo status sits right under the title at rest, and a burst label spans the column`() {
+    fun `the Dojo status sits right under the title at rest and during a burst`() {
         for (paired in listOf(false, true)) {
             val root = inflate()
             val row = root.findViewById<ViewGroup>(R.id.network_dojo_layout)
@@ -89,23 +90,88 @@ class NetworkRowsLayoutTest {
             // The status is not pushed under the buttons.
             assertTrue("paired=$paired", yOnScreen(status) < yOnScreen(button) + button.height)
 
-            // #488: a burst label goes under the buttons, across the column.
-            DojoRowLayout.placeStatus(row, wide = true)
+            // #720: a burst label stays in the title column, with no gap
+            // and without running under Details.
             status.text = KeyRegistrationBurst.progressText(3, 9)
             layout(root)
-            val column = row.findViewById<ViewGroup>(R.id.network_dojo_column)
-            assertSame(column, status.parent)
-            assertTrue(status.width > block.width)
-            assertTrue(yOnScreen(status) >= yOnScreen(button) + button.height)
-            assertEquals(LinearLayout.LayoutParams.MATCH_PARENT, status.layoutParams.width)
-
-            // And back at rest.
-            DojoRowLayout.placeStatus(row, wide = false)
-            DojoRowLayout.placeStatus(row, wide = false)
-            layout(root)
-            assertSame(block, status.parent)
+            assertSame("paired=$paired: burst stays in the title block", block, status.parent)
+            assertEquals(
+                "paired=$paired: no gap under the title during a burst",
+                yOnScreen(title) + title.height,
+                yOnScreen(status)
+            )
+            assertTrue(
+                "paired=$paired: burst must not run under Details " +
+                    "(status.right=${status.right} details.left=${details.left})",
+                details.visibility != View.VISIBLE || status.right <= details.left
+            )
+            assertTrue(
+                "paired=$paired: burst starts above the button bottom",
+                yOnScreen(status) < yOnScreen(button) + button.height
+            )
             assertEquals(1, (0 until block.childCount).count { block.getChildAt(it) === status })
         }
+    }
+
+    private fun xOnScreen(v: View): Int {
+        var x = v.left
+        var p = v.parent
+        while (p is View) { x += p.left; p = p.parent }
+        return x
+    }
+
+    /** Distance from the button's left edge to where its label starts. */
+    private fun labelLeftInset(b: Button): Int {
+        val text = b.layout ?: return b.paddingStart
+        var left = Float.MAX_VALUE
+        for (i in 0 until text.lineCount) left = minOf(left, text.getLineLeft(i))
+        return if (left == Float.MAX_VALUE) b.paddingStart else left.toInt()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `Retry failed paths lines up on the start under the Dojo title and status`() {
+        val root = inflate()
+        val row = root.findViewById<ViewGroup>(R.id.network_dojo_layout)
+        val column = row.findViewById<ViewGroup>(R.id.network_dojo_column)
+        val block = row.findViewById<ViewGroup>(R.id.network_dojo_title_block)
+        val title = block.getChildAt(0) as TextView
+        val status = row.findViewById<TextView>(R.id.network_dojo_status)
+        val details = row.findViewById<Button>(R.id.networking_dojo_details_btn)
+        val button = row.findViewById<Button>(R.id.networking_dojo_btn)
+        val retry = row.findViewById<Button>(R.id.networking_dojo_retry_paths_btn)
+        details.visibility = View.VISIBLE
+        button.text = themed.getString(R.string.disable_dojo)
+        status.text = "7 of 20 registered"
+        retry.text = themed.getString(R.string.retry_failed_paths)
+        retry.visibility = View.VISIBLE
+        layout(root)
+
+        // Directly under the status line, in the same column.
+        assertSame("retry sits in the Dojo column", column, retry.parent)
+        assertTrue("retry is below the status", yOnScreen(retry) >= yOnScreen(status) + status.height)
+
+        // Not a full-width control centered across the row.
+        assertTrue(
+            "retry is only as wide as its label (retry.width=${retry.width} column.width=${column.width})",
+            retry.width < column.width
+        )
+        val lp = retry.layoutParams as LinearLayout.LayoutParams
+        assertEquals("start layout gravity", android.view.Gravity.START, lp.gravity and android.view.Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)
+
+        // RTL-safe: alignment uses start, not a hard-coded left or center.
+        assertEquals("label gravity is start", android.view.Gravity.START, retry.gravity and android.view.Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)
+
+        // The label starts on the same edge as the title and status text.
+        val labelX = xOnScreen(retry) + labelLeftInset(retry)
+        val titleX = xOnScreen(title) + title.paddingStart
+        val statusX = xOnScreen(status) + status.paddingStart
+        assertEquals("label lines up with the title", titleX, labelX)
+        assertEquals("label lines up with the status", statusX, labelX)
+
+        // Touch target stays at least 48dp tall.
+        val d = themed.resources.displayMetrics.density
+        assertTrue("retry height ${retry.height}", retry.height >= (48 * d).toInt())
     }
 
     @Test

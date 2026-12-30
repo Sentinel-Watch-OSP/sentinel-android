@@ -18,6 +18,8 @@ class UnsyncedXpubTest {
 
     @Before
     fun reset() {
+        // a plain JVM test: no app preferences to read the network from
+        PubSyncHealth.isTestnet = { false }
         PubSyncHealth.clearAll()
     }
 

@@ -91,6 +91,11 @@ open class GenericBottomSheet() : BottomSheetDialogFragment() {
         )
         if (isSecure())
             dialog.window?.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        // #565: overlays cannot draw over the sheet's window while it
+        // is showing, so an app holding SYSTEM_ALERT_WINDOW cannot
+        // decoy the buttons. The layout flags also refuse obscured
+        // taps for pre-31 covers Android keeps visible.
+        dialog.window?.hideUntrustedOverlays()
         // #356: the sheet window's soft-input mode defaults to pan, so
         // the IME slides over the sheet and buries the confirm button.
         // Resize the window instead so the sheet rides above the IME;
@@ -156,6 +161,7 @@ class InputBottomSheet() : GenericBottomSheet() {
         val textInputLayout = view.findViewById<TextInputLayout>(R.id.bottomSheetInputFieldLayout)
         val textInput = view.findViewById<TextInputEditText>(R.id.bottomSheetInputField)
         val positiveButton = view.findViewById<MaterialButton>(R.id.bottomSheetConfirmPositiveBtn)
+        positiveButton?.refuseObscuredTouches()
 
         positiveButton?.text = buttonLabel
         textInputLayout?.hint = hint
@@ -287,6 +293,7 @@ class ConfirmBottomSheet : GenericBottomSheet() {
         super.onViewCreated(view, savedInstanceState)
         val positiveButton = view.findViewById<MaterialButton>(R.id.bottomSheetConfirmPositiveBtn);
         val negativeButton = view.findViewById<MaterialButton>(R.id.bottomSheetConfirmNegativeBtn);
+        positiveButton?.refuseObscuredTouches()
         view?.findViewById<TextView>(R.id.bottomSheetConfirmMessage)?.text = message;
 
         positiveButton?.text = positiveText

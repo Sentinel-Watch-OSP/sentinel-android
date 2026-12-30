@@ -12,7 +12,8 @@ import java.io.File
  *
  * Local import parsers that still construct org.json from a string
  * are named below. A new call in one of them, or in any other file,
- * fails the build.
+ * fails the build. [SafeJsonBytecodeGateTest] checks the same rule on the
+ * compiled classes (#575), which this text scan cannot be relied on for.
  */
 class SafeJsonSourceGateTest {
 
@@ -72,6 +73,14 @@ class SafeJsonSourceGateTest {
         assertTrue(callback.contains("catch (e: Exception)"))
         assertTrue(callback.contains("dojo pairing response was not usable") ||
             callback.contains("Dojo pairing response was not usable"))
+        // #575: the callback is the top-level PairingLoginCallback, and
+        // setDojoPost enqueues it with commitPairing behind mainHandler.
+        val callbackClass = sheet.substringAfter("internal class PairingLoginCallback(").substringBefore("\n}\n")
+        val classParse = callbackClass.indexOf("readPairingLogin(response)")
+        assertTrue(classParse >= 0 && classParse < callbackClass.indexOf("onLogin(login)"))
+        val post575 = sheet.substringAfter("private fun setDojoPost()").substringBefore("\n    }\n")
+        assertTrue(post575.contains("PairingLoginCallback("))
+        assertTrue(post575.contains("onLogin = { login -> mainHandler.post { commitPairing(pairing, login) } }"))
         val reader = sheet.substringAfter("internal fun readPairingLogin(").substringBefore("\n}\n")
         assertTrue(reader.contains("readUtf8Capped(SafeJson.AUTH_MAX_BYTES)"))
         assertTrue(reader.contains("readDojoAuthTokens(body)"))
@@ -86,17 +95,109 @@ class SafeJsonSourceGateTest {
         assertTrue(txs.contains("maxBodyBytes = SafeJson.WALLET_MAX_BYTES"))
     }
 
+    /** #575: every POST /xpub reply is read under the 64 KiB cap. */
+    @Test
+    fun xpubPostsAreCappedAtSixtyFourKib() {
+        val api = readMain("com/samourai/sentinel/api/ApiService.kt")
+        val importXpub = api.substringAfter("suspend fun importXpub(").substringBefore("\n    }\n")
+        val rescan = api.substringAfter("suspend fun rescanPubKey(").substringBefore("fun dojoSegwitParam(")
+        val importAddress = api.substringAfter("suspend fun importAddress(").substringBefore("\n    }\n")
+        for (body in listOf(importXpub, rescan, importAddress)) {
+            assertTrue(body.contains("/xpub"))
+            assertTrue(body.contains("maxBodyBytes = SafeJson.SMALL_BODY_MAX_BYTES"))
+        }
+    }
+
+    /**
+     * #575: Dojo replies parsed by Gson go through the strict, screened
+     * fromUntrustedJson, never the lenient fromJSON; the websocket frame
+     * reader does not use runCatching.
+     */
+    @Test
+    fun dojoRepliesUseTheStrictGsonVariant() {
+        val root = mainJava().resolve("com/samourai/sentinel")
+        listOf(
+            "api/ApiService.kt",
+            "data/repository/TransactionsRepository.kt",
+            "data/repository/TxHistoryPaging.kt",
+            "service/WebSocketHandler.kt",
+        ).forEach { rel ->
+            val text = maskComments(root.resolve(rel).readText())
+            assertTrue("$rel: lenient fromJSON on a Dojo reply", !Regex("""\bfromJSON\s*[<(]""").containsMatchIn(text))
+            assertTrue("$rel: runCatching around SafeJson", !Regex("""runCatching\s*\{[^}]*SafeJson""").containsMatchIn(text))
+        }
+        val ws = maskComments(root.resolve("service/WebSocketHandler.kt").readText())
+        assertTrue(ws.contains("readDojoWsFrame(webSocket, text)"))
+        assertTrue(ws.contains("SafeJson.parseObject(text, maxChars = WS_MAX_FRAME_CHARS)"))
+    }
+
     @Test
     fun safeJsonCatchesOnlyStackOverflowError() {
         val source = mainJava().resolve(
             "com/samourai/sentinel/helpers/SafeJson.kt",
         ).readText()
-        assertTrue(source.contains("catch (overflow: StackOverflowError)"))
-        assertTrue(source.contains("JSONObject(body)"))
-        assertTrue(source.contains("JSONArray(body)"))
+        val catchText = "catch (overflow: StackOverflowError)"
+        assertEquals(
+            "one StackOverflowError backstop per constructor",
+            2,
+            Regex(Regex.escape(catchText)).findAll(source).count(),
+        )
+        // Each constructor must sit inside its own try, with the catch
+        // after it and before the next function, so deleting either
+        // catch (or moving it off the constructor) fails this test.
+        assertBackstop(source, "fun parseObject(", "fun parseArray(", "JSONObject(body)")
+        assertBackstop(source, "fun parseArray(", "internal fun screen(", "JSONArray(body)")
         assertTrue(!source.contains("catch (t: Throwable)"))
         assertTrue(!source.contains("catch (e: Error)"))
         assertTrue(!source.contains("catch (error: Error)"))
+    }
+
+    private fun assertBackstop(source: String, from: String, to: String, constructor: String) {
+        val start = source.indexOf(from)
+        val end = source.indexOf(to, start + from.length)
+        assertTrue("$from not found", start >= 0 && end > start)
+        val body = source.substring(start, end)
+        val tryAt = body.indexOf("try {")
+        val ctorAt = body.indexOf(constructor)
+        val catchAt = body.indexOf("catch (overflow: StackOverflowError)")
+        val throwAt = body.indexOf("UnsafeJsonException(PARSER_OVERFLOW)")
+        assertTrue("$from has no try", tryAt >= 0)
+        assertTrue("$from has no $constructor", ctorAt > tryAt)
+        assertTrue("$from lost its StackOverflowError backstop", catchAt > ctorAt)
+        assertTrue("$from must rethrow as UnsafeJsonException", throwAt > catchAt)
+    }
+
+    /**
+     * #555 review L1 to L3. A call site around SafeJson must not use
+     * runCatching (it catches Throwable), and the coroutine and intake
+     * catch-all sites must rethrow cancellation first.
+     */
+    @Test
+    fun callSitesDoNotSwallowErrorsOrCancellation() {
+        val root = mainJava().resolve("com/samourai/sentinel")
+        listOf(
+            "ui/fragments/AddNewPubKeyBottomSheet.kt",
+            "ui/fragments/ImportLabelsScanBottomSheet.kt",
+        ).forEach { rel ->
+            val text = maskComments(root.resolve(rel).readText())
+            assertTrue("$rel: runCatching must not wrap SafeJson", !Regex("""runCatching\s*\{[^}]*SafeJson""").containsMatchIn(text))
+            assertTrue("$rel: catch JSONException", text.contains("catch (_: JSONException)"))
+        }
+        listOf(
+            "ui/settings/ImportBackUpActivity.kt",
+            "ui/settings/ImportPayloadIntake.kt",
+            "ui/MigrationActivity.kt",
+        ).forEach { rel ->
+            val text = maskComments(root.resolve(rel).readText())
+            val rethrow = text.indexOf("catch (e: CancellationException)")
+                .takeIf { it >= 0 } ?: text.indexOf("catch (ex: CancellationException)")
+            assertTrue("$rel must rethrow CancellationException", rethrow >= 0)
+        }
+        val migration = maskComments(root.resolve("ui/MigrationActivity.kt").readText())
+        assertTrue(
+            "MigrationActivity must not show raw exception text",
+            !migration.contains("\"Error: \${ex.message}\""),
+        )
     }
 
     /**
@@ -227,24 +328,17 @@ class SafeJsonSourceGateTest {
 
         /** JSON the app just built. A network body must not be added here. */
         val APP_GENERATED = mapOf(
-            "PinVault.kt" to 1,
             "MainSettingsFragment.kt" to 1,
-            "BackupPreviewLine.kt" to 1,
-            "DojoCredentialsBottomSheet.kt" to 1,
         )
 
         /**
-         * Local import parsers that still construct org.json from a
-         * string. The counts are closed. A new call fails.
+         * String constructors that remain outside SafeJson: the two in
+         * ExportImportUtil.makePayload re-wrap the app's own export
+         * output and never see imported text. The counts are closed.
+         * A new call fails.
          */
         val LOCAL_IMPORT_FOLLOW_UP = mapOf(
-            "ImportPayloadIntake.kt" to 1,
-            "PairingPayloadImport.kt" to 3,
-            "ExportImportUtil.kt" to 4,
-            "ImportBackUpActivity.kt" to 1,
-            "AddNewPubKeyBottomSheet.kt" to 2,
-            "ImportLabelsScanBottomSheet.kt" to 1,
-            "MigrationActivity.kt" to 2,
+            "ExportImportUtil.kt" to 2,
         )
     }
 }

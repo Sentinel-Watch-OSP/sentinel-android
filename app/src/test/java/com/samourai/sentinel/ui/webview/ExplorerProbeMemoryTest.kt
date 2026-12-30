@@ -16,7 +16,7 @@ class ExplorerProbeMemoryTest {
     private val now = 1_700_000_000_000L
 
     @Test
-    fun `a recent result is shown and not checked again`() {
+    fun `a recent reachable result is kept green`() {
         val record = record(ExplorerProbeOutcome.REACHABLE, now - 1_000)
         val decision = ExplorerProbeMemory.decide(record, key, now)
         assertEquals(ExplorerProbeMemory.Plan.USE_FRESH, decision.plan)
@@ -24,25 +24,32 @@ class ExplorerProbeMemoryTest {
     }
 
     @Test
-    fun `the freshness window is inclusive and a clock step backwards keeps the last result`() {
+    fun `the grace window is inclusive and a stale reachable result is kept as last good`() {
         val window = ExplorerProbeMemory.FRESH_FOR_MS
         assertTrue(window in 60_000L..10 * 60_000L)
         val atEdge = ExplorerProbeMemory.decide(record(ExplorerProbeOutcome.REACHABLE, now - window), key, now)
         assertEquals(ExplorerProbeMemory.Plan.USE_FRESH, atEdge.plan)
-        val past = ExplorerProbeMemory.decide(
+        val pastUnreachable = ExplorerProbeMemory.decide(
             record(ExplorerProbeOutcome.UNREACHABLE, now - window - 1),
             key,
             now,
         )
-        assertEquals(ExplorerProbeMemory.Plan.REPROBE_KEEPING_LAST, past.plan)
-        assertEquals(ExplorerProbeOutcome.UNREACHABLE, past.outcome)
+        assertEquals(ExplorerProbeMemory.Plan.REPROBE_KEEPING_LAST, pastUnreachable.plan)
+        assertEquals(ExplorerProbeOutcome.UNREACHABLE, pastUnreachable.outcome)
+        val pastReachable = ExplorerProbeMemory.decide(
+            record(ExplorerProbeOutcome.REACHABLE, now - window - 1),
+            key,
+            now,
+        )
+        assertEquals(ExplorerProbeMemory.Plan.REPROBE_KEEPING_LAST, pastReachable.plan)
+        assertEquals(ExplorerProbeOutcome.REACHABLE, pastReachable.outcome)
         val backwards = ExplorerProbeMemory.decide(
             record(ExplorerProbeOutcome.REACHABLE, now + 5_000),
             key,
             now,
         )
-        assertEquals(ExplorerProbeMemory.Plan.REPROBE_KEEPING_LAST, backwards.plan)
-        assertEquals(ExplorerProbeOutcome.REACHABLE, backwards.outcome)
+        assertEquals(ExplorerProbeMemory.Plan.PROBE_UNKNOWN, backwards.plan)
+        assertEquals(ExplorerProbeOutcome.PENDING, backwards.outcome)
     }
 
     @Test

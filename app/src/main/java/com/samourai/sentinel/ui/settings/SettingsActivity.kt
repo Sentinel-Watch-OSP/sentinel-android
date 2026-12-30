@@ -47,7 +47,7 @@ class SettingsActivity : SentinelActivity(),
      *
      * NO_HIDE_DESCENDANTS on the content root takes the whole screen behind
      * the pad out of the tree in one step, leaving only the pad reachable.
-     * That matches the launch lock screen, where MainActivity happens to
+     * That matches the launch lock screen, where EntryActivity happens to
      * have nothing behind the pad to expose.
      */
     fun setContentHiddenFromAccessibility(hidden: Boolean) {

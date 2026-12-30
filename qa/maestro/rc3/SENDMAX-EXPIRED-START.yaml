@@ -1,0 +1,30 @@
+# Generated ad-hoc for the fixes run: open Send on A0 and stay there.
+appId: ${APP_ID}
+name: SENDMAX-EXPIRED-START
+tags:
+- p0
+- send
+- sendmax
+- rc3
+---
+- runFlow:
+    file: ../subflows/open_collection.yaml
+    env: { COLLECTION: "A0" }
+- tapOn: { id: "bottom_nav_send" }
+- scrollUntilVisible:
+    element: { id: "composeBtn" }
+    direction: DOWN
+    timeout: 30000
+- extendedWaitUntil: { visible: { id: "composeBtn" }, timeout: 30000 }
+- extendedWaitUntil:
+    visible: { id: "totalBTC", text: "[0-9.]+ BTC" }
+    timeout: 60000
+- runScript: { file: ../scripts/js/clip_set.js, env: { TEXT: "${TB1_ADDR}" }, label: "clipboard = throwaway tb1 address" }
+- tapOn: { id: "text_input_end_icon", index: 0, label: "Paste icon in the To field" }
+- assertVisible: { id: "btcAddress", text: "${TB1_ADDR}" }
+- copyTextFrom: { id: "totalBTC" }
+- evalScript:
+    script: "${output.totalSats = Math.round(parseFloat(String(maestro.copiedText).replace(/[^0-9.]/g,''))*1e8)}"
+    label: "Total before the idle"
+- takeScreenshot: SENDMAX-EXPIRED-before-idle
+# Stay on Send. Maestro exits; the wrapper sleeps 16 minutes.

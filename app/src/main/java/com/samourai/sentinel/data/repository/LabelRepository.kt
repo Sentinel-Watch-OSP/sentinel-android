@@ -53,6 +53,14 @@ data class UtxoLabelView(val label: String, val badbank: Int)
  */
 class LabelRepository {
 
+    companion object {
+        /**
+         * #729: the origin of an address label typed at compose for a
+         * fresh own-collection destination. See [setOwnComposeAddrLabel].
+         */
+        const val OWN_COMPOSE_ORIGIN = "sentinel:own-compose:v1"
+    }
+
     private val dao: UtxoLabelDao by inject(UtxoLabelDao::class.java)
     private val entryDao: LabelEntryDao by inject(LabelEntryDao::class.java)
     private val roomDb: SentinelRoomDb by inject(SentinelRoomDb::class.java)
@@ -238,7 +246,87 @@ class LabelRepository {
      * verbatim, matching importer normalization rules.
      */
     suspend fun setAddrLabel(address: String, label: String) =
-        setEntryLabel(LabelType.ADDR, address, label)
+        withContext(Dispatchers.IO) {
+            setEntryLabel(LabelType.ADDR, address, label)
+            // #729: a label written through this door is a handed-out
+            // mark, whatever wrote the address before. An own-compose
+            // label ([OWN_COMPOSE_ORIGIN]) relabelled here becomes a
+            // plain manual label, so the fresh-address walk counts it
+            // again, as it did before own-compose labels existed.
+            val network = currentNetwork()
+            val stored = entryDao.find(network, LabelType.ADDR.wire, address)
+            if (stored != null && stored.origin == OWN_COMPOSE_ORIGIN) {
+                entryDao.upsert(stored.copy(origin = null))
+            }
+        }
+
+    /**
+     * #729 (#644 follow-up): the label typed beside To when the
+     * destination is a fresh receive address the own-collection picker
+     * walked to. Stored as an ordinary address label (the review
+     * diagram and a BIP-329 export read it like any other), but tagged
+     * [OWN_COMPOSE_ORIGIN] so [labelledAddrRefs] leaves it out: the
+     * walk keeps offering the address until it really has history, so
+     * a self-transfer never burns a receive index.
+     *
+     * Called only once the transaction is broadcast (the compose label
+     * is held in memory until then, see PendingDestinationLabel), so an
+     * abandoned compose never reaches this door at all.
+     *
+     * An address that already carries a label from anywhere else keeps
+     * that label's origin (only the text changes), so a mark that
+     * already counted as handed out keeps counting. A blank label
+     * writes nothing.
+     */
+    suspend fun setOwnComposeAddrLabel(address: String, label: String) =
+        withContext(Dispatchers.IO) {
+            val trimmed = label.trim()
+            if (trimmed.isEmpty()) return@withContext
+            migrateHandEditedAutoOrigins()
+            val network = currentNetwork()
+            val now = System.currentTimeMillis()
+            val existing = entryDao.find(network, LabelType.ADDR.wire, address)
+            entryDao.upsert(
+                LabelEntry(
+                    network = network,
+                    type = LabelType.ADDR.wire,
+                    ref = address,
+                    label = trimmed,
+                    origin = if (existing == null) OWN_COMPOSE_ORIGIN else existing.origin,
+                    createdAt = existing?.createdAt ?: now,
+                    updatedAt = now
+                )
+            )
+        }
+
+    /**
+     * #635: every labelled address ref on the active network. The
+     * send screen's fresh-address walk treats a labelled address as
+     * already handed out, even with no history on it yet.
+     *
+     * #729: an own-compose label ([setOwnComposeAddrLabel]) is left
+     * out - it was typed for the user's own self-transfer and says
+     * nothing about a payer having seen the address.
+     */
+    suspend fun labelledAddrRefs(): Set<String> =
+        withContext(Dispatchers.IO) {
+            entryDao.getAll(currentNetwork())
+                .filter { it.type == LabelType.ADDR.wire && it.origin != OWN_COMPOSE_ORIGIN }
+                .map { it.ref }
+                .toSet()
+        }
+
+    /**
+     * #635: every labelled address on the active network, ref -> label.
+     * One-shot for the send screen's transaction diagram, which names
+     * its destination and change rows from it.
+     */
+    suspend fun addrLabels(): Map<String, String> =
+        withContext(Dispatchers.IO) {
+            entryDao.getAll(currentNetwork())
+                .filter { it.type == LabelType.ADDR.wire }
+                .associate { it.ref to it.label }
+        }
 
     private suspend fun writeManualEntry(
         type: LabelType,

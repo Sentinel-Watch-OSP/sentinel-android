@@ -1,0 +1,14 @@
+# TOR-S4: after Turn on Tor the directory already loaded (Waiting for Tor
+# wording was already gone). Record the list, leave without PAIR.
+appId: ${APP_ID}
+name: TOR-S4-LIST
+tags: [p0, network, tor, dojo, rc3]
+---
+- extendedWaitUntil:
+    visible: { id: "communityDojoName", text: "blue" }
+    timeout: 30000
+    label: "Directory list after turning Tor on"
+- takeScreenshot: TOR-S4-list-after-enable
+# Never PAIR. Do not open a listing here.
+- back
+- back

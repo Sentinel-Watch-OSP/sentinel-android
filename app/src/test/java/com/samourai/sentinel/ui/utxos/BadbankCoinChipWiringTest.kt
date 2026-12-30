@@ -22,6 +22,7 @@ import com.samourai.sentinel.data.repository.LabelRepository
 import com.samourai.sentinel.data.db.SentinelCollectionStore
 import com.samourai.sentinel.data.repository.CollectionRepository
 import com.samourai.sentinel.data.whirlpool.WhirlpoolConfig
+import com.samourai.sentinel.test.LiveActivities
 import com.samourai.sentinel.ui.collectionDetails.send.CoinPickerBottomSheet
 import com.samourai.sentinel.ui.collectionDetails.send.SendViewModel
 import com.samourai.sentinel.ui.dojo.DojoUtility
@@ -54,6 +55,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class BadbankCoinChipWiringTest {
+
+    private val activities = LiveActivities()
 
     private val direct = Executor { it.run() }
     private lateinit var db: SentinelRoomDb
@@ -97,8 +100,12 @@ class BadbankCoinChipWiringTest {
 
     @After
     fun tearDown() {
-        if (this::db.isInitialized) db.close()
-        if (GlobalContext.getOrNull() != null) stopKoin()
+        try {
+            activities.closeAll()
+        } finally {
+            if (this::db.isInitialized) db.close()
+            if (GlobalContext.getOrNull() != null) stopKoin()
+        }
     }
 
     @Test
@@ -109,7 +116,7 @@ class BadbankCoinChipWiringTest {
         val hand = utxo("cc", 2, accountXpub(WhirlpoolConfig.DEFAULT.depositAccount))
         insert("bb", 1, "Cold storage", badbank = 1)
         insert("cc", 2, "x (Bad Bank)", badbank = 0)
-        val host = Robolectric.buildActivity(AppCompatActivity::class.java)
+        val host = activities.track(Robolectric.buildActivity(AppCompatActivity::class.java))
         host.get().setTheme(R.style.AppThemeV3)
         val activity = host.setup().get()
         val fragment = UTXOFragment()
@@ -129,7 +136,7 @@ class BadbankCoinChipWiringTest {
         val bad = utxo("aa", 0, badPub)
         val flagged = utxo("bb", 1, "")
         insert("bb", 1, "Cold storage", badbank = 1)
-        val host = Robolectric.buildActivity(AppCompatActivity::class.java)
+        val host = activities.track(Robolectric.buildActivity(AppCompatActivity::class.java))
         host.get().setTheme(R.style.AppThemeV3)
         val activity = host.setup().get()
         val parent = Fragment()
@@ -158,7 +165,7 @@ class BadbankCoinChipWiringTest {
         val flagged = utxo("bb", 1, depositPub)
         val deposit = utxo("cc", 2, depositPub)
         insert("bb", 1, "Cold storage", badbank = 1)
-        val host = Robolectric.buildActivity(AppCompatActivity::class.java)
+        val host = activities.track(Robolectric.buildActivity(AppCompatActivity::class.java))
         host.get().setTheme(R.style.AppThemeV3)
         val activity = host.setup().get()
         val parent = Fragment()

@@ -1,8 +1,10 @@
 # Delete the throwaway collection named ${TEST_COLLECTION} if present.
-# Guard: refuses to run unless the name starts with "MaestroT", so the tester's real collections can never be hit.
+# Callers must pass env TEST_COLLECTION. A file-level default of
+# "MaestroT" prevented runFlow env from applying in Maestro 2.11, so
+# cleanups for MaestroT-Addr, MaestroT-44, and MaestroT.* never ran.
+# Guard: refuses to run unless the name starts with "MaestroT", so the
+# tester's real collections can never be hit.
 appId: ${APP_ID}
-env:
-  TEST_COLLECTION: "MaestroT"
 ---
 - assertTrue:
     condition: ${String(TEST_COLLECTION).indexOf('MaestroT') === 0}

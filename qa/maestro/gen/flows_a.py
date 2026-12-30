@@ -22,6 +22,85 @@ def tapdigits(var, n, label='Wrong PIN key'):
           script: ${{output.k = output.k + 1}}
           label: "next key"
 '''
+
+def enter_pin(pin_expr, confirm=True, prompt='', label='Enter PIN on the visible top-most pad',
+              expect_toast='', log_tapped=False, clear_first=False):
+    """Tap digits on the visible pad with Maestro, not the helper.
+
+    The helper /pin/enter uses uiautomator dump, which fails with
+    UiAutomationService already registered while Maestro holds the service.
+    Key ids are t[a-j]; labels are read with copyTextFrom so scramble works.
+    When a confirm pad is stacked on the set pad, a bare id match can hit
+    the first pad still in the tree, and index 1 is not always present.
+    Scope every copy/tap with below: the pad's prompt (or lockScreenText).
+    Never log the PIN or tapped digits.
+    pin_expr is a Maestro expression such as ${MAESTRO_SENTINEL_PIN} or ${output.p2}.
+    """
+    if pin_expr.startswith('${') and pin_expr.endswith('}'):
+        pass
+    else:
+        raise ValueError('enter_pin pin_expr must be a Maestro ${...} reference')
+    if prompt:
+        below = f'    below: {{ text: "{prompt}" }}'
+    else:
+        below = '    below: { id: "lockScreenText" }'
+    lines = [f'# {label}']
+    if clear_first:
+        lines += [
+            '- longPressOn:',
+            '    id: "tback"',
+            below,
+            '    label: "Clear the visible pad"',
+            '- waitForAnimationToEnd: { timeout: 2000 }',
+        ]
+    for c in 'abcdefghij':
+        lines += [
+            '- copyTextFrom:',
+            f'    id: "t{c}"',
+            below,
+            f'    label: "Read visible pad key t{c}"',
+            '- evalScript:',
+            f'    script: "${{output.pk_{c} = maestro.copiedText}}"',
+            f'    label: "Store label of t{c}"',
+        ]
+    lines += [
+        '- runScript:',
+        '    file: ../scripts/js/pin_map.js',
+        '    env:',
+        f'      PIN: "{pin_expr}"',
+        '    label: "Map PIN digits to visible pad keys (ids only)"',
+        '- assertTrue:',
+        '    condition: ${output.pinMapOk}',
+        '    label: "Visible pad layout mapped for the expected length"',
+    ]
+    for i in range(8):
+        lines += [
+            '- runFlow:',
+            '    when:',
+            f'      true: ${{output.pinLen > {i}}}',
+            '    commands:',
+            '      - tapOn:',
+            f'          id: "${{output.pinKey{i}}}"',
+            '          ' + below.strip(),
+            f'          label: "Tap PIN position {i+1} on the visible pad"',
+        ]
+    if confirm:
+        lines += [
+            '- tapOn:',
+            '    id: "tconfirm"',
+            below,
+            '    label: "Confirm on the visible pad"',
+        ]
+    if expect_toast:
+        lines += [
+            '- extendedWaitUntil:',
+            f'    visible: "{expect_toast}"',
+            '    timeout: 8000',
+            f'    label: "Mismatch warning observed: {expect_toast}"',
+        ]
+    return '\n'.join(lines) + '\n'
+
+
 READ_LAYOUT = lambda var: '\n'.join(
     f'''- copyTextFrom:
     id: "t{c}"
@@ -78,8 +157,7 @@ flow('PIN-03', ['p1','pin','lock'], 'Length limits on the PIN pad (check mark at
 ''')
 
 flow('PIN-05', ['smoke','p0','pin','lock'], 'Wrong PIN is rejected, field cleared, retry works', WRONG + '''- runFlow: ../subflows/lock.yaml
-''' + tapdigits('output.wrong', 5) + '''- tapOn: { id: "tconfirm", label: "Confirm wrong PIN" }
-- waitForAnimationToEnd: { timeout: 5000 }
+''' + enter_pin('${output.wrong}', label='Enter the wrong PIN on the visible pad') + '''- waitForAnimationToEnd: { timeout: 5000 }
 - assertVisible: { id: "lockScreenText" }
 - assertNotVisible:
     id: "tconfirm"
@@ -90,12 +168,11 @@ flow('PIN-05', ['smoke','p0','pin','lock'], 'Wrong PIN is rejected, field cleare
 - assertVisible: { id: "fab" }
 ''')
 
-flow('PIN-06', ['p1','pin','lock','slow'], '20 wrong PINs: no crash, no lockout (behaviour noted for the maintainers)', WRONG + '''- runFlow: ../subflows/lock.yaml
+flow('PIN-06', ['p1','pin','lock','slow'], '20 wrong PINs: no crash, no lockout (behavior noted for the maintainers)', WRONG + '''- runFlow: ../subflows/lock.yaml
 - repeat:
     times: 20
     commands:
-''' + '\n'.join('      ' + l for l in tapdigits('output.wrong', 5).splitlines()) + '''
-      - tapOn: { id: "tconfirm", label: "Confirm wrong PIN" }
+''' + '\n'.join('      ' + l for l in enter_pin('${output.wrong}', label='Enter the wrong PIN on the visible pad').splitlines()) + '''
       - assertVisible: { id: "lockScreenText" }
 - takeScreenshot: PIN-06-after-20-wrong
 - runFlow: ../subflows/unlock.yaml
@@ -318,24 +395,36 @@ flow('BC-06', ['p1','broadcast'], 'Unsigned PSBT pasted: refused / explains it m
 - back
 ''', known='No explanatory message is expected to be seen by automation (toast); the check is that broadcasting is blocked')
 
-flow('BC-09', ['p2','broadcast','known'], 'Hex box keeps the text after an invalid paste (known: cleared)', BC_OPEN + '''- runScript: { file: ../scripts/js/clip_set.js, env: { TEXT: "0100000001abcdef" }, label: "clipboard = bad tx hex" }
+flow('BC-09', ['p2','broadcast'], 'Invalid paste: hex box cleared, Broadcast disabled, error toast shown', BC_OPEN + '''- runScript: { file: ../scripts/js/clip_set.js, env: { TEXT: "0100000001abcdef" }, label: "clipboard = bad tx hex" }
 - tapOn: { id: "pasteHex" }
-- waitForAnimationToEnd: { timeout: 3000 }
+- waitForAnimationToEnd: { timeout: 2000 }
 - takeScreenshot: BC-09
 - assertVisible:
+    text: "Incompatible format. Cannot parse transaction."
+    label: "Error toast after an invalid paste"
+- assertVisible:
     id: "hexTextView"
-    text: "0100000001abcdef"
-    label: "Hex kept in the box for a retry"
+    text: ""
+    label: "Hex box cleared after an invalid paste"
+- assertVisible:
+    id: "broadCastTransactionBtn"
+    enabled: false
+    label: "BROADCAST disabled after an invalid paste"
 - back
-''', expect='fail', known='Known (plan BC-09): invalid hex is cleared from the box (RESULTS BC-05: box left empty)')
+''')
 
-flow('TOR-01', ['p0','network','tor'], 'Network screen: Tor and Dojo enabled (Tor on at launch)', '''- runFlow: ../subflows/home.yaml
+flow('TOR-01', ['p0','network','tor'], 'Network screen: Tor Enabled and Dojo Connected (Tor on at launch)', '''- runFlow: ../subflows/home.yaml
 - tapOn: { id: "activity_home_menu_network" }
 - extendedWaitUntil: { visible: { id: "network_tor_status" }, timeout: 20000 }
 - extendedWaitUntil:
     visible: { id: "network_tor_status", text: "Enabled" }
     timeout: 240000
-- assertVisible: { id: "network_dojo_status", text: "Enabled" }
+# PR #543 (261d0b34): a reachable Dojo shows "Connected", not "Enabled".
+# Master #707/#714: before the first result it shows a quiet "Not checked yet"; once Connected
+# it stays green through a 60 s re-check grace (no "Paired, checking…" cue any more).
+- extendedWaitUntil:
+    visible: { id: "network_dojo_status", text: "Connected" }
+    timeout: 120000
 - assertVisible: { id: "network_bitcoin_status", text: "Testnet.*" }
 - takeScreenshot: TOR-01-network
 - back
@@ -347,9 +436,16 @@ flow('TOR-03', ['p1','network','tor'], 'Disable Tor while the Dojo is enabled is
     visible: { id: "network_tor_status", text: "Enabled" }
     timeout: 240000
 - tapOn: { id: "networking_tor_btn", text: "DISABLE" }
+# Intended while paired: snackbar (showFloatingSnackBar, not
+# Toast.makeText) with R.string.tor_disable_dojo_blocked, no trailing period.
+# Wait with Maestro (extendedWaitUntil). Do not use wait_any TEXT / helper
+# ui_dump here: adb uiautomator dump fails with "UiAutomationService already
+# registered" while Maestro holds UiAutomation, so waitOk stays false even
+# when the snackbar was shown and Tor stays Enabled.
 - extendedWaitUntil:
-    visible: { text: "(?i).*won.t be able to disable Tor.*" }
-    timeout: 10000
+    visible: "You won't be able to disable Tor if Dojo is enabled"
+    timeout: 8000
+    label: "You won't be able to disable Tor if Dojo is enabled"
 - takeScreenshot: TOR-03-refused
 - assertVisible: { id: "network_tor_status", text: "Enabled" }
 - back

@@ -1,0 +1,27 @@
+appId: ${APP_ID}
+name: SYNC562-NAV-NEW
+tags:
+  - rc3
+  - sync
+---
+# #562 navigation only: create a new throwaway collection MaestroT562 with
+# VPUB_B and stop on the edit screen BEFORE Save. tools: sync562.py save
+# taps Save and samples the Home sync banner (expect "Syncing 1 collection").
+- runFlow: ../subflows/home.yaml
+- runFlow:
+    file: ../subflows/paste_pubkey.yaml
+    env:
+      KEY: ${VPUB_B}
+- runFlow: ../subflows/reveal_create_new_collection.yaml
+- tapOn: { id: "createNewCollection" }
+- extendedWaitUntil: { visible: { id: "bottomSheetInputField" }, timeout: 20000 }
+- tapOn: { id: "bottomSheetInputField" }
+- eraseText: 30
+- inputText: "T562-B"
+- tapOn: { id: "bottomSheetConfirmPositiveBtn" }
+- extendedWaitUntil: { visible: { id: "collectionEdiText" }, timeout: 30000 }
+- tapOn: { id: "collectionEdiText" }
+- eraseText: 40
+- inputText: "MaestroT562"
+- hideKeyboard
+- assertVisible: { id: "saveCollectionMenuItem", label: "Stop before Save (box script taps it)" }

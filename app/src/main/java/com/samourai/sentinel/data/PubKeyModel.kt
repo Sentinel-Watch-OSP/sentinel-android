@@ -11,7 +11,15 @@ data class PubKeyModel(
     var balance: Long = 0L,
     var change_index: Int = 0,
     var account_index: Int = 0,
-    var fingerPrint: String? = ""
+    var fingerPrint: String? = "",
+    /**
+     * #769: true once a proven round applied this pub's counters. Stored
+     * data written before this field existed reads it as false, so that
+     * pub gets one more quiet first round. A nullable Boolean on purpose:
+     * Gson leaves a missing field null, and a null must read as "not seen"
+     * instead of crashing a later unboxing.
+     */
+    var provenRoundSeen: Boolean? = false,
 ) : Parcelable {
     fun getPurpose(): Int {
         return  when(type){

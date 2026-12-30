@@ -5,6 +5,8 @@ import com.samourai.sentinel.data.PubKeyCollection
 import com.samourai.sentinel.data.PubKeyModel
 import com.samourai.wallet.crypto.AESUtil
 import com.samourai.wallet.util.CharSequenceX
+import com.samourai.sentinel.helpers.JsonSource
+import com.samourai.sentinel.helpers.SafeJson
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -176,7 +178,7 @@ internal fun readSamouraiPairingPayloadTrying(
 
 internal fun readSamouraiPairingPayload(envelope: String, password: String): PairingImportOutcome {
     val outer = try {
-        JSONObject(envelope)
+        SafeJson.parseObject(envelope, JsonSource.LOCAL)
     } catch (e: JSONException) {
         return PairingImportOutcome(failure = PairingImportFailure.UNRECOGNISED)
     }
@@ -225,10 +227,10 @@ internal fun isNewerPairingVersion(
 private fun parseDecryptedPairing(decrypted: String, declared: String?): PairingImportOutcome {
     val trimmed = decrypted.trim()
     val json = try {
-        JSONObject(trimmed)
+        SafeJson.parseObject(trimmed, JsonSource.LOCAL)
     } catch (e: JSONException) {
         val jsonArray = try {
-            JSONArray(trimmed)
+            SafeJson.parseArray(trimmed, JsonSource.LOCAL)
             true
         } catch (ignored: JSONException) {
             false

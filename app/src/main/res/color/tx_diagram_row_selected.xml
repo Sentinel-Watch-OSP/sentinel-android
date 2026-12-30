@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #729: the selected diagram row's wash, the theme accent at 12%, so
+     it follows the app accent (colorAccent) instead of a fixed hex. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:alpha="0.12" android:color="?attr/colorAccent" />
+</selector>

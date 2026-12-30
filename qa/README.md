@@ -20,9 +20,11 @@ qa/
     run.sh                  one Maestro session -> runs/<timestamp>-<label>/ (scrubbed, chmod 700)
     run_batches.sh          the whole suite (or a list) in batches of 6, one session per batch
     config.yaml             generated: flow order
-    flows/<ID>.yaml         generated: 89 flows, one per plan ID (+ 00-SETUP, ZZ-RESTORE, COL-12b, PIN-18)
+    flows/<ID>.yaml         generated: 92 flows, one per plan ID (+ 00-SETUP, ZZ-RESTORE, COL-12b, COL-23-restore, PIN-18, PIN-MATRIX)
+    rc3/                    optional flows not in the default order (TOR-S4, PAYNYM-01, SENDMAX-*, PIN-GATE-*, and handwritten follow-ups)
     subflows/               unlock, home, lock, navigation, test-collection helpers, restore_baseline
-    gen/                    flows_a..d.py (flow definitions) + build.py (writes flows/ and config.yaml)
+    gen/                    flows_a..d.py, flows_sendmax.py, source_flags.py + build.py (writes flows/ and config.yaml)
+    tools/                  PIN split runner, PayNym spinner recorder, fixture PIN restore helpers
     scripts/                helper.py (clipboard/QR/timestamp helper over the emulator gRPC), js/,
                             scrub.py + verify_scrub.py (secret scrubbing), summarize.py,
                             merge_batches.py, status.sh, progress.sh, gen_throwaway.py,
@@ -84,12 +86,10 @@ A full run on a KVM-accelerated emulator, in batches of 6, has taken about 2¼ h
 
 ## Known suite issues
 
-- **Some flows still assert pre-6.0.0 labels.** `TOR-01` expects the Dojo row to say
-  **Enabled**. In 6.0.0 a reachable Dojo shows **Connected**. Treat that assertion
-  failure as a suite update that is still needed, not as a regression in the app.
-- **`PIN-18` changes the app PIN.** A midway failure can leave the app PIN-less or
-  on a throwaway PIN; `restore_baseline` does not restore the PIN. Run `PIN-18` in
-  its own batch, and restore the fixture PIN by hand if it fails.
+- **PIN-18 runs in its own batch.** `run_batches.sh` will not put any other flow in the same
+  Maestro session as `PIN-18`. A midway failure of that flow leaves the app PIN-less or on a
+  throwaway PIN (the flow's own known note), and later flows then hang on the PIN pad or the
+  Home `fab` wait. After a `PIN-18` failure, restore the fixture PIN before continuing.
 - **S1 (fixed 2026-10-31): settings left wrong after `ZZ-RESTORE`.** `restore_baseline` used
   `checkbox rightOf: {title}`, which matches *any* checkbox to the right of the title (e.g. User PIN's),
   so it left Scramble PIN off, Street mode on, Hide fiat on and the fiat rate cleared. It now matches
@@ -105,23 +105,33 @@ A full run on a KVM-accelerated emulator, in batches of 6, has taken about 2¼ h
 
 ## Expected failures
 
-The notes below describe the suite as it stands in this tree, not a scored run
-against a particular pre-release. Re-check them when you run the suite against
-the commit you are testing. Several flows still encode older UI assumptions.
+These notes describe the suite as it stands in this tree, against current master
+(including #621–#627). Re-check them when you run the suite on the commit you are
+testing; a full device rerun of the updated flows has not been recorded on this tip.
+
+Suite updates: `TOR-01` waits for Dojo **Connected** instead of **Enabled**; `RCV-06` expects the space thousands
+separator (`12 345`); `RCV-08` no longer looks for `text1` on a dropdown item that has no id;
+`SYNC-09` asserts Premix disables Send and Receive, and that Postmix and Badbank have Receive disabled and Send enabled; send flows
+scroll to `composeBtn` and `totalMinerFee`; `SEND-10`/`SEND-11` move the fee slider to the
+left end before asserting Low / ~1 sat/vB (the default is Normal / the medium estimate);
+`SET-05` accepts "Incorrect password, please try again" with or without a full stop
+(`backup_password_wrong` has none). `SET-06` accepts that a truncated backup still shows the import options; the error ("Incorrect password, please try again" on `textinput_error`) appears when Start is pressed, and nothing is imported (accepted for 6.0.0). `#340` is fixed: `SET-01` is expected to pass. `BC-09` now expects the current app: empty hex box, Broadcast disabled, and the "Incompatible format. Cannot parse transaction." toast. `PIN-17` expects the export PIN prompt (#331/#288) and checks the fixture PIN is still on; `PIN-18` runs alone at the end of the suite. `COL-15` covers the #625 fingerprint hint. Optional `rc3/` flows cover Community Dojos row-tap and the PayNym lookup (#623, #624), the #626 Tor-off state (`TOR-S4`), Send max / compose progress (#622), and the #627 PIN gate. There is no Maestro flow for #621 (expired-token retry is automatic and has no distinct UI).
 
 | Flows | Why |
 |---|---|
-| `TOR-01` | Flow still expects Dojo status **Enabled**; 6.0.0 shows **Connected** |
-| `BC-09`, `UTXO-05`, `PIN-17`, `COL-12b` | Tagged `known` in the suite (expected-fail). Confirm against the current app when you run them. |
-| `SYNC-09`, `RCV-06`, `RCV-08`, `SEND-04` | Assertions written against an older UI; confirm on the device before treating a failure as an app bug |
-| `SYNC-04`, `UTXO-03`, `SEND-07`, `SEND-16` | Pre-existing or intermittent: SEND-07 has no dust guard for a 300-sat output; SEND-16 may not change the available amount when switching Cold Storage keys |
-| `UTXO-07` | `res/menu/utxo_menu.xml` is never inflated, so the filter action is not in the toolbar |
+| `UTXO-05`, `COL-12b` | Tagged `known`: open app issues kept as regression cases (expected-fail). UTXO-05: detail toolbar has no title (`R.id.toolbar` vs `toolbar_utxo_activity`). COL-12b: xpub check on untrimmed text (N9). |
+| `UTXO-07`, `SYNC-04` | Tagged `known`: `res/menu/utxo_menu.xml` (filter and Refresh) is never inflated by `UtxosActivity` |
 | `PAIR-08`, `COL-03`, `COL-04` + `COL-15`, `COL-16`, `COL-19`, `COL-24`, `RCV-10`, `COL-18` | Collection-list selector problem (above) and its knock-ons |
+| `SEND-07` | No dust guard for a 300-sat output (pre-existing) |
+| `SEND-16` | Available amount may not change when switching Cold Storage keys (pre-existing) |
+| `UTXO-03` | "Active" not always visible after unblocking; needs a device look |
 | `SYNC-14` | Can fail when the exchange-rate fetch does not return a EUR rate (environment) |
-| `COL-06`, `PIN-06`, `SET-06` | Need a manual look; not claimed as app bugs |
+| `COL-06`, `PIN-06` | Need a manual look; not claimed as app bugs |
+| `PIN-18` | Regression check for #440/#439. A midway failure leaves the PIN unrestored; it now runs in its own batch |
 | `ZZ-RESTORE` | Fails on "Blocked is not visible" when an earlier flow leaves a UTXO blocked; unblock it by hand |
-| `ROB-11` | Double-tapping Compose can stack two Unsigned Transaction screens |
-| `PIN-18` | Changes the PIN (see above). A midway failure needs a manual PIN restore |
+| `ROB-11` | Double-tapping Compose stacked two Unsigned Transaction screens (probable app bug) |
+
+Regression checks that already passed on earlier builds: #287 (failed sync wiping UTXOs), #305 (fee tiers), #337 (launch crash), #340 (export options, SET-01).
 
 ## Safety rules
 
@@ -133,9 +143,11 @@ the commit you are testing. Several flows still encode older UI assumptions.
 - The PIN reaches Maestro only as `MAESTRO_SENTINEL_PIN` (from the secrets file, never on a command line
   or in YAML). Every PIN tap is labelled, and `run.sh` runs `scrub.py` and `verify_scrub.py` on each run
   folder on exit. Check `scrub.txt` before sharing anything from `runs/`.
-- The suite **never broadcasts**, never changes the Dojo pairing or the PIN, never taps "Erase all Sentinel
+- The default suite **never broadcasts**, never changes the Dojo pairing, never taps "Erase all Sentinel
   data", and only creates and deletes throwaway `MaestroT*` collections (the delete subflow refuses any
-  other name). Signing and broadcasting are always a human's call.
+  other name). The one exception is `PIN-18`, which sets a throwaway PIN and restores the fixture PIN;
+  `run_batches.sh` runs it alone. Optional `rc3/` flows that unpair (for example `TOR-S4`) are not in
+  the default order. Signing and broadcasting are always a human's call, and only in Ashigaru.
 - Back up the app data before every run and restore it afterwards.
 - Cases that need a fresh install, an unpaired app, PIN changes or destructive actions aren't automated;
   `maestro/README.md` lists them and why.

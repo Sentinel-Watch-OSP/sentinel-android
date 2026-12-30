@@ -10,6 +10,7 @@ import com.samourai.sentinel.ui.fragments.AddNewPubKeyBottomSheet
 import com.samourai.sentinel.ui.fragments.QRBottomSheetDialog
 import com.samourai.sentinel.ui.fragments.TransactionsDetailsBottomSheet
 import com.samourai.sentinel.ui.home.HomeActivity
+import com.samourai.sentinel.ui.whatsnew.WhatsNewDialog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -76,7 +77,8 @@ class BottomSheetRecreationTest {
         CommunityDojoListBottomSheet::class.java,
         DojoConfigureBottomSheet::class.java,
         DojoCredentialsBottomSheet::class.java,
-        AddNewPubKeyBottomSheet::class.java
+        AddNewPubKeyBottomSheet::class.java,
+        WhatsNewDialog::class.java,
     )
 
     @Test

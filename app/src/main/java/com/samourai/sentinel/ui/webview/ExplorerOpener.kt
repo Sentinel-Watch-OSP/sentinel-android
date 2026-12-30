@@ -3,7 +3,9 @@ package com.samourai.sentinel.ui.webview
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.view.LayoutInflater
 import android.widget.CheckBox
+import android.widget.TextView
 import androidx.webkit.WebViewFeature
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.samourai.sentinel.R
@@ -179,15 +181,17 @@ class ExplorerOpener(
             return
         }
         val privacy = ExplorerOptions.privacyOf(decision)
-        val pad = (16 * context.resources.displayMetrics.density).toInt()
-        val check = CheckBox(context).apply {
-            text = context.getString(R.string.explorer_advisory_dont_show)
-            setPadding(pad, pad / 2, pad, 0)
-        }
-        MaterialAlertDialogBuilder(context)
+        // #724: inflate message and checkbox together so they share
+        // dialogPreferredPadding. setMessage plus a 16dp-padded
+        // checkbox left the box 8dp left of the body text.
+        val builder = MaterialAlertDialogBuilder(context)
+        val body = LayoutInflater.from(builder.context)
+            .inflate(R.layout.dialog_explorer_advisory, null)
+        body.findViewById<TextView>(R.id.explorer_advisory_message).text = message
+        val check = body.findViewById<CheckBox>(R.id.explorer_advisory_dont_show)
+        builder
             .setTitle(R.string.explorer_third_party_title)
-            .setMessage(message)
-            .setView(check)
+            .setView(body)
             .setPositiveButton(R.string.explorer_third_party_continue) { _, _ ->
                 if (check.isChecked) repository.rememberAdvisory(key, privacy)
                 onContinue()

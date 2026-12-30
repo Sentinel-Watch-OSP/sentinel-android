@@ -2,6 +2,7 @@ package com.samourai.sentinel.data.repository
 
 import android.app.Application
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,7 +28,10 @@ class Bip329ParserNestingTest {
             append('}')
         }
         val deep = Bip329Parser.parse(nested, "mainnet", 1L)
-        assertTrue(deep == null || deep is Bip329Parser.Parsed.Ignored)
+        // SafeJson screens depth (MAX_JSON_DEPTH = 32) before org.json
+        // runs, so a 100 000-deep line is refused as null, never
+        // ignored: the OR here used to let an Ignored slip through.
+        assertNull(deep)
 
         val parsed = Bip329Parser.parse(
             """{"type":"tx","ref":"$ref","label":"rent"}""",

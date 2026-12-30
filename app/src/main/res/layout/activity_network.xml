@@ -253,6 +253,7 @@
                     app:tint="@color/disabledRed" />
 
                 <LinearLayout
+                    android:id="@+id/network_tor_title_block"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -270,6 +271,12 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Disabled" />
+
+                    <TextView
+                        android:id="@+id/network_tor_detail"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone" />
                 </LinearLayout>
 
 
@@ -303,12 +310,10 @@
             </View>
 
             <!-- The status sits right under the title, beside the buttons, like
-                 the Tor row. #488: while derivation paths register (or a
-                 partial round's residue shows), DojoRowLayout moves it below
-                 the buttons, across the whole column (network_dojo_column),
-                 so the long progress label is not squeezed beside Details
-                 and Disable. The counter's own line is progressText's
-                 newline. -->
+                 the Tor row. #720: registration progress and residue stay in
+                 this title column (network_dojo_title_block); the shortened
+                 copy fits beside Details and Disable with no reparenting jump.
+                 The counter's own line is progressText's newline. -->
             <LinearLayout
                 android:id="@+id/network_dojo_layout"
                 android:layout_width="match_parent"
@@ -360,6 +365,13 @@
                                 android:breakStrategy="simple"
                                 android:hyphenationFrequency="none"
                                 android:text="Disabled" />
+
+                            <TextView
+                                android:id="@+id/network_dojo_detail"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:visibility="gone" />
                         </LinearLayout>
 
                         <!-- Only visible while a Dojo is actually paired. -->
@@ -385,6 +397,25 @@
                             android:text="Disable"
                             android:textColor="#6eb8c5" />
                     </LinearLayout>
+
+                    <!-- #842: under the title row, lined up on the start
+                         edge with the Dojo title and status text, so it
+                         reads as part of the Dojo status. Hidden until a
+                         partial registration leaves paths to send again. -->
+                    <Button
+                        android:id="@+id/networking_dojo_retry_paths_btn"
+                        style="@style/Base.Widget.AppCompat.Button.Borderless"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="start"
+                        android:gravity="start|center_vertical"
+                        android:minWidth="0dp"
+                        android:paddingStart="0dp"
+                        android:paddingEnd="8dp"
+                        android:text="@string/retry_failed_paths"
+                        android:textAllCaps="false"
+                        android:textColor="#6eb8c5"
+                        android:visibility="gone" />
                 </LinearLayout>
             </LinearLayout>
 

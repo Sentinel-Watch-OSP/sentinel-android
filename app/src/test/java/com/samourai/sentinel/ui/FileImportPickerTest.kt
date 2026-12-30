@@ -14,6 +14,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.samourai.sentinel.R
 import com.samourai.sentinel.core.access.AccessFactory
+import com.samourai.sentinel.test.LiveActivities
 import com.samourai.sentinel.ui.broadcast.BroadcastTx
 import com.samourai.sentinel.ui.settings.ImportBackUpActivity
 import com.samourai.sentinel.ui.utils.PrefsUtil
@@ -54,6 +55,8 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class FileImportPickerTest {
+
+    private val activities = LiveActivities()
 
     private val picker = ComponentName(
         "com.android.documentsui",
@@ -105,20 +108,24 @@ class FileImportPickerTest {
 
     @After
     fun tearDown() {
-        setCheckActivities(false)
-        removePicker()
-        if (GlobalContext.getOrNull() != null) {
-            stopKoin()
+        try {
+            activities.closeAll()
+        } finally {
+            setCheckActivities(false)
+            removePicker()
+            if (GlobalContext.getOrNull() != null) {
+                stopKoin()
+            }
+            prefs?.let {
+                it.pinHash = savedPinHash
+                it.pinKeyMaterial = savedPinKey
+                it.pinEnabled = savedPinEnabled
+                it.displaySecure = savedSecure
+            }
+            staticBoolean("sessionAdmitted", savedAdmitted)
+            staticLong("lastPin", savedLastPin)
+            ShadowToast.reset()
         }
-        prefs?.let {
-            it.pinHash = savedPinHash
-            it.pinKeyMaterial = savedPinKey
-            it.pinEnabled = savedPinEnabled
-            it.displaySecure = savedSecure
-        }
-        staticBoolean("sessionAdmitted", savedAdmitted)
-        staticLong("lastPin", savedLastPin)
-        ShadowToast.reset()
     }
 
     @Test
@@ -164,7 +171,7 @@ class FileImportPickerTest {
     }
 
     private fun <T : Activity> launch(clazz: Class<T>): T {
-        val activity = Robolectric.buildActivity(clazz).setup().get()
+        val activity = activities.track(Robolectric.buildActivity(clazz)).setup().get()
         assertFalse(activity.isFinishing)
         return activity
     }

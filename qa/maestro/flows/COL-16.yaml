@@ -34,7 +34,12 @@ properties:
       - extendedWaitUntil: { visible: { id: "collection_details_transaction_edit_option" }, timeout: 30000 }
       - tapOn: { id: "collection_details_transaction_edit_option" }
       - extendedWaitUntil: { visible: { id: "collectionEdiText" }, timeout: 20000 }
-- tapOn: { id: "moreButton", rightOf: { text: "KeyD" }, label: "key menu for KeyD" }
+- tapOn:
+    id: "moreButton"
+    childOf:
+      id: "constraintLayoutRv"
+      containsDescendants: [ { id: "pubKeyItemLabel", text: "KeyD" } ]
+    label: "key menu for KeyD"
 - waitForAnimationToEnd: { timeout: 3000 }
 - tapOn: "Delete"
 - extendedWaitUntil: { visible: { id: "bottomSheetConfirmPositiveBtn|android:id/button1" }, timeout: 10000 }

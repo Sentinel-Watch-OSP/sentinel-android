@@ -1,0 +1,22 @@
+# Ad-hoc: Dojo is already blocked. Tap total on the open Send and record
+# whether #612's "Could not reach Dojo" + Retry appear (fresh composer must fetch).
+appId: ${APP_ID}
+name: SENDMAX-UNREACHABLE-MID
+tags: [p0, send, sendmax, rc3]
+---
+- extendedWaitUntil: { visible: { id: "totalBTC" }, timeout: 20000 }
+- takeScreenshot: SENDMAX-UNREACHABLE-mid-before-tap
+- tapOn: { id: "totalBTC", label: "Tap Total available amount (Dojo blocked)" }
+- extendedWaitUntil:
+    visible: { text: "Verifying unspents with Dojo…" }
+    timeout: 8000
+    optional: true
+    label: "Watch for Verifying unspents with Dojo…"
+- takeScreenshot: SENDMAX-UNREACHABLE-mid-after-tap
+- extendedWaitUntil:
+    visible: { text: "Could not reach Dojo" }
+    timeout: 180000
+    label: "Could not reach Dojo (send-max wording)"
+- assertVisible: { id: "composeRetryBtn", label: "Retry is shown" }
+- takeScreenshot: SENDMAX-UNREACHABLE-retry
+# Do not compose, do not restore the network here. Stay on Send.

@@ -1,0 +1,8 @@
+{
+  "description": "Only Alice signs",
+  "expect": "threshold",
+  "now": "2027-02-01T00:00:00Z",
+  "expectedCert": "13c1193afeecc49d3cd146865fc015bae73008013b6b04429528993c59d4bac2",
+  "repo": "github.com/Sentinel-Watch-OSP/sentinel-android",
+  "signerList": "../../signer-list.throwaway.json"
+}

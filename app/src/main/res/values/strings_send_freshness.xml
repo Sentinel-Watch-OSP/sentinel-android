@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #873: a named collection in the freshness sentences reads as "<name> collection". -->
+    <string name="send_freshness_named_collection">%1$s collection</string>
+    <!-- #873: the picked Send-to-my-wallet address was used before a PSBT was composed, and To moved to the next verified fresh address. %1$s is the collection. -->
+    <string name="send_freshness_autoswapped">The previous address in %1$s was used, so Sentinel switched to a fresh one.</string>
+</resources>

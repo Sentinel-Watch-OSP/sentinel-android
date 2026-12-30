@@ -16,11 +16,15 @@ import com.samourai.sentinel.helpers.toJSON
 import com.samourai.sentinel.ui.dojo.DojoUtility
 import com.samourai.sentinel.ui.utils.PrefsUtil
 import com.samourai.wallet.crypto.BackupCodec
+import com.samourai.wallet.crypto.BackupCorruptException
+import com.samourai.wallet.crypto.BackupDecryptException
 import com.samourai.wallet.util.XPUB
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bitcoinj.core.NetworkParameters
+import com.samourai.sentinel.helpers.JsonSource
+import com.samourai.sentinel.helpers.SafeJson
 import org.json.JSONArray
 import org.json.JSONObject
 import org.koin.java.KoinJavaComponent.inject
@@ -111,24 +115,36 @@ class ExportImportUtil {
     }
 
     fun decryptSentinel(backUp: String, password: String): Triple<ArrayList<PubKeyCollection>?, JSONObject, JSONObject?> {
-        val decrypted = BackupCodec.decryptEnvelope(backUp, password)
-        val payloadJSON = JSONObject(decrypted)
-        val collectionArrayType = object : TypeToken<ArrayList<PubKeyCollection?>?>() {}.type
-        val collections = fromJSON<ArrayList<PubKeyCollection>>(payloadJSON.getJSONArray("collections").toString(), collectionArrayType)
-        val prefs = payloadJSON.getJSONObject("prefs")
-        var dojo: JSONObject? = null
-        if (payloadJSON.has("dojo")) {
-            dojo = payloadJSON.getJSONObject("dojo")
+        val (decrypted, authenticated) = BackupCodec.decryptEnvelopeDetailed(backUp, password)
+        return try {
+            val payloadJSON = SafeJson.parseObject(decrypted, JsonSource.LOCAL, SafeJson.LOCAL_BACKUP_MAX_BYTES)
+            val collectionArrayType = object : TypeToken<ArrayList<PubKeyCollection?>?>() {}.type
+            val collections = fromJSON<ArrayList<PubKeyCollection>>(payloadJSON.getJSONArray("collections").toString(), collectionArrayType)
+                ?: throw BackupCorruptException("Backup payload is damaged or incomplete")
+            val prefs = payloadJSON.getJSONObject("prefs")
+            var dojo: JSONObject? = null
+            if (payloadJSON.has("dojo")) {
+                dojo = payloadJSON.getJSONObject("dojo")
+            }
+            Triple(collections, prefs, dojo)
+        } catch (e: BackupCorruptException) {
+            if (authenticated) throw e else throw BackupDecryptException("Unable to decrypt", e)
+        } catch (e: Exception) {
+            if (authenticated) {
+                throw BackupCorruptException("Backup payload is damaged or incomplete", e)
+            } else {
+                throw BackupDecryptException("Unable to decrypt", e)
+            }
         }
-        return Triple(collections, prefs, dojo)
     }
 
 
     fun decryptSentinelLegacy(backUp: String, password: String): Pair<ArrayList<PubKeyModel>, JSONObject?> {
         // Shared with decryptSentinel so a legacy v2 envelope uses the
         // same PBKDF2-HMAC-SHA256 count as export (#278).
-        val decrypted = BackupCodec.decryptEnvelope(backUp, password)
-        val payloadJSON = JSONObject(decrypted)
+        val (decrypted, authenticated) = BackupCodec.decryptEnvelopeDetailed(backUp, password)
+        try {
+        val payloadJSON = SafeJson.parseObject(decrypted, JsonSource.LOCAL, SafeJson.LOCAL_BACKUP_MAX_BYTES)
         val publicKeys: ArrayList<PubKeyModel> = arrayListOf()
 
         if (payloadJSON.has("xpubs")) {
@@ -201,6 +217,15 @@ class ExportImportUtil {
             }
         }
         return Pair(publicKeys, dojo)
+        } catch (e: BackupCorruptException) {
+            if (authenticated) throw e else throw BackupDecryptException("Unable to decrypt", e)
+        } catch (e: Exception) {
+            if (authenticated) {
+                throw BackupCorruptException("Backup payload is damaged or incomplete", e)
+            } else {
+                throw BackupDecryptException("Unable to decrypt", e)
+            }
+        }
     }
 
 

@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Sentinel-Watch-OSP/sentinel-android/tools/sentinel-release/schema/release-signers.schema.json",
+  "title": "Sentinel release signers",
+  "description": "The pinned list of BIP47 release signers and the signature threshold. The machine-readable copy lives in a json code block in docs/release-signers.md. Uniqueness of ids, payment codes and addresses, threshold <= number of signers, and that each address is the code's mainnet notification address are checked by sentinel-release on top of this schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "network",
+    "threshold",
+    "signers"
+  ],
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "network": {
+      "const": "mainnet",
+      "description": "Only mainnet notification addresses count for releases."
+    },
+    "threshold": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 16,
+      "description": "Signatures from this many different pinned payment codes are required on each signed file."
+    },
+    "signers": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "paymentCode",
+          "notificationAddress"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{1,32}$",
+            "description": "Lowercase id used in signature file names, for example RELEASE-BIP47-SIGNATURE.<id>.txt."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[^\\u0000-\\u001f|]+$"
+          },
+          "paymentCode": {
+            "type": "string",
+            "pattern": "^PM8T[1-9A-HJ-NP-Za-km-z]{100,120}$"
+          },
+          "notificationAddress": {
+            "type": "string",
+            "pattern": "^1[1-9A-HJ-NP-Za-km-z]{25,33}$"
+          }
+        }
+      }
+    }
+  }
+}
