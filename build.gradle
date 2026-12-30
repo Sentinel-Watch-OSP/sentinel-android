@@ -2,9 +2,9 @@
 
 buildscript {
     ext {
-        kotlin_version = '2.2.21'
+        kotlin_version = '2.5.0'
         // KSP's version prefix must match kotlin_version exactly.
-        ksp_version = '2.2.21-2.0.5'
+        ksp_version = '2.3.16'
     }
 
     repositories {

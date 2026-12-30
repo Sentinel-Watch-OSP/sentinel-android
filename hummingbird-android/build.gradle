@@ -5,10 +5,10 @@ plugins {
 
 dependencies {
 
-    implementation 'com.google.android.material:material:1.7.0-alpha02'
-    implementation 'com.google.zxing:core:3.5.0'
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.6.4'
-    implementation 'com.sparrowwallet:hummingbird:1.7.4'
+    implementation 'com.google.android.material:material:1.14.0'
+    implementation 'com.google.zxing:core:3.6.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
+    implementation 'com.sparrowwallet:hummingbird:1.8.0'
     implementation 'com.jakewharton.timber:timber:4.7.1'
     implementation 'androidx.camera:camera-core:1.5.3'
     androidTestImplementation 'androidx.test.ext:junit:1.1.3'
