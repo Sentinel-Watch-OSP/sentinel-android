@@ -18,7 +18,7 @@ updates:
       interval: "weekly"
       day: "monday"
       timezone: "UTC"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 0
     labels:
       - "chore"
     commit-message:
@@ -41,7 +41,7 @@ updates:
       interval: "weekly"
       day: "monday"
       timezone: "UTC"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 0
     labels:
       - "chore"
     commit-message:
